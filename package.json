@@ -20,7 +20,7 @@
   "scripts": {
     "assets": "node tools/build-assets.ts $S101_PC data/fc-s101.json demo/assets",
     "fc": "python3 tools/fc2json.py $S101_FC data/fc-s101.json",
-    "demo:build": "esbuild demo/main.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=demo/main.js --external:module --external:fs --external:path --external:url --external:child_process --external:crypto && cp node_modules/wasmoon/dist/glue.wasm node_modules/ol/ol.css demo/",
+    "demo:build": "esbuild demo/main.ts src/worker.ts --bundle --format=esm --platform=browser --target=es2022 --outdir=demo --entry-names=[name] --external:module --external:fs --external:path --external:url --external:child_process --external:crypto && cp node_modules/wasmoon/dist/glue.wasm node_modules/ol/ol.css demo/",
     "demo": "npm run demo:build && cd demo && python3 -m http.server 8765",
     "typecheck": "tsc --noEmit"
   }

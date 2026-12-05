@@ -1,13 +1,15 @@
 import Map from 'ol/Map.js';
 import View from 'ol/View.js';
 import VectorLayer from 'ol/layer/Vector.js';
+import VectorImageLayer from 'ol/layer/VectorImage.js';
 import VectorSource from 'ol/source/Vector.js';
 import { transformExtent } from 'ol/proj.js';
 import { toLonLat } from 'ol/proj.js';
 import type Feature from 'ol/Feature.js';
-import { readS101, type S101Dataset } from '../src/s101.ts';
-import { datasetToLua } from '../src/lua-data.ts';
-import { Portrayer, type ContextParameter } from '../src/portray.ts';
+import type { FeatureLike } from 'ol/Feature.js';
+import type { S101Dataset } from '../src/s101.ts';
+import type { ContextParameter } from '../src/portray.ts';
+import { PortrayalClient } from '../src/portray-client.ts';
 import { AUGMENTED_RENDER_BUFFER, buildFeatures, scaleAt, Stylist, type Catalogue } from '../src/render.ts';
 import type { DrawItem } from '../src/instructions.ts';
 
@@ -24,8 +26,8 @@ const cat: Catalogue = await (await fetch('assets/catalogue.json')).json();
 log('catalogue fetch', performance.now() - t0);
 
 let t = performance.now();
-const portrayer = new Portrayer({ rules: cat.rules, host: cat.hostLua }, new URL('glue.wasm', location.href).href);
-await portrayer.init();
+const portrayer = new PortrayalClient(new URL('worker.js', location.href));
+await portrayer.init(cat.rules, cat.hostLua, new URL('glue.wasm', location.href).href);
 log('lua init', performance.now() - t);
 
 let stylist = new Stylist(cat, 'Day');
@@ -33,21 +35,25 @@ let showInfo = false;
 let ignoreScaleMin = false;
 
 const source = new VectorSource<Feature>();
-const layer = new VectorLayer({
-  source,
-  renderBuffer: AUGMENTED_RENDER_BUFFER,
-  declutter: false,
-  updateWhileInteracting: false,
-  style: (f, res) => {
-    const item = f.get('item') as DrawItem;
-    if (!showInfo && item.viewingGroups.some((g) => g >= 90000)) return undefined;
-    if (!ignoreScaleMin && item.scaleMinimum !== undefined && item.scaleMinimum < 2147483647) {
-      const lat = toLonLat(map.getView().getCenter()!)[1];
-      if (scaleAt(res, lat) > item.scaleMinimum) return undefined;
+// The view's latitude changes little within one cell, so the scale is worked out once per resolution.
+let scaleRes = 0;
+let scale = 0;
+const style = (f: FeatureLike, res: number) => {
+  const item = f.get('item') as DrawItem;
+  if (!showInfo && item.viewingGroups.some((g) => g >= 90000)) return undefined;
+  if (!ignoreScaleMin && item.scaleMinimum !== undefined && item.scaleMinimum < 2147483647) {
+    if (res !== scaleRes) {
+      scaleRes = res;
+      scale = scaleAt(res, toLonLat(map.getView().getCenter()!)[1]);
     }
-    return stylist.style(item);
+    if (scale > item.scaleMinimum) return undefined;
   }
-});
+  return stylist.style(item);
+};
+// The image layer draws the chart once and moves that picture while panning, which a Pi can keep up with.
+const imageMode = new URLSearchParams(location.hash.slice(1)).get('layer') !== 'vector';
+const layer = imageMode ? new VectorImageLayer({ source, style, imageRatio: 2, renderBuffer: AUGMENTED_RENDER_BUFFER })
+  : new VectorLayer({ source, style, renderBuffer: AUGMENTED_RENDER_BUFFER, updateWhileInteracting: false });
 const map = new Map({ target: 'map', layers: [layer], view: new View({ center: [0, 0], zoom: 2 }) });
 stylist.onPatternReady = () => layer.changed();
 
@@ -89,14 +95,13 @@ async function loadCell(name: string) {
   const bytes = new Uint8Array(await (await fetch(`data/${name}`)).arrayBuffer());
   log('cell fetch', performance.now() - t);
   t = performance.now();
-  ds = readS101(bytes);
-  log('S-101 parse', performance.now() - t);
-  t = performance.now();
-  const dsLua = datasetToLua(ds);
-  log('to Lua', performance.now() - t);
-  const r = await portrayer.portray(dsLua, cat.fcLua, params());
-  log('Lua load', r.ms.load);
+  const r = await portrayer.load(bytes, cat.fcLua, params());
+  ds = r.ds;
+  log('S-101 parse', r.ms.parse);
+  log('to Lua', r.ms.toLua);
+  log('Lua load', r.ms.luaLoad);
   log('portrayal', r.ms.portray);
+  log('worker round trip', performance.now() - t);
   if (r.errors.length) console.warn('portrayal errors', r.errors);
   let minx = 180, miny = 90, maxx = -180, maxy = -90;
   for (const p of ds.points.values()) {
