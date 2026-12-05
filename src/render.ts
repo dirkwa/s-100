@@ -187,10 +187,27 @@ export class Stylist {
     return s;
   }
 
+  /** Colour, width and dash in pixels of a simple or a named catalogue line style. */
+  private lineLook(item: DrawItem): { color: string; width: number; dash?: number[] } {
+    if (item.ref === '_simple_') {
+      return {
+        color: this.color(item.color ?? 'CHBLK'),
+        width: (item.width ?? 0.32) * PX_PER_MM,
+        dash: item.dash?.map((v) => Math.max(v, 0.01) * PX_PER_MM)
+      };
+    }
+    const ls = this.cat.lineStyles[item.ref];
+    if (!ls) return { color: '#ff00ff', width: 1 };
+    const dash: number[] = [];
+    ls.dashes.forEach(([start, len], i) => {
+      const next = i + 1 < ls.dashes.length ? ls.dashes[i + 1][0] : ls.interval + ls.dashes[0][0];
+      dash.push(len * PX_PER_MM, Math.max(next - start - len, 0.01) * PX_PER_MM);
+    });
+    return { color: this.color(ls.color), width: ls.width * PX_PER_MM, dash: dash.length ? dash : undefined };
+  }
+
   private augmentedStyle(item: DrawItem, path: AugmentedPath): Style {
-    const color = this.color(item.color ?? 'CHBLK');
-    const width = (item.width ?? 0.32) * PX_PER_MM;
-    const dash = item.dash?.map((v) => v * PX_PER_MM);
+    const { color, width, dash } = this.lineLook(item);
     return new Style({
       zIndex: item.priority,
       renderer: (coords, state) => {
@@ -204,11 +221,11 @@ export class Stylist {
         ctx.setLineDash(dash ? dash.map((v) => v * state.pixelRatio) : []);
         ctx.beginPath();
         if (path.type === 'ray') {
-          const a = screenAngle(path.bearing, state.rotation);
+          const a = screenAngle(path.bearing);
           ctx.moveTo(x, y);
           ctx.lineTo(x + Math.cos(a) * path.length * k, y + Math.sin(a) * path.length * k);
         } else {
-          const a0 = screenAngle(path.start, state.rotation);
+          const a0 = screenAngle(path.start);
           ctx.arc(x, y, path.radius * k, a0, a0 + (path.extent * Math.PI) / 180);
         }
         ctx.stroke();
@@ -226,18 +243,8 @@ export class Stylist {
         return [new Style({ zIndex, fill: new Fill({ color: this.pattern(item.ref) }) })];
       case 'line': {
         if (item.augmented) return [this.augmentedStyle(item, item.augmented)];
-        if (item.ref === '_simple_') {
-          const lineDash = item.dash ? item.dash.map((v) => Math.max(v, 0.01) * PX_PER_MM) : undefined;
-          return [new Style({ zIndex, stroke: new Stroke({ color: this.color(item.color ?? 'CHBLK'), width: (item.width ?? 0.32) * PX_PER_MM, lineDash }) })];
-        }
-        const ls = this.cat.lineStyles[item.ref];
-        if (!ls) return [new Style({ zIndex, stroke: new Stroke({ color: '#ff00ff', width: 1 }) })];
-        const lineDash: number[] = [];
-        ls.dashes.forEach(([start, len], i) => {
-          const next = i + 1 < ls.dashes.length ? ls.dashes[i + 1][0] : ls.interval + ls.dashes[0][0];
-          lineDash.push(len * PX_PER_MM, Math.max(next - start - len, 0.01) * PX_PER_MM);
-        });
-        return [new Style({ zIndex, stroke: new Stroke({ color: this.color(ls.color), width: ls.width * PX_PER_MM, lineDash: lineDash.length ? lineDash : undefined }) })];
+        const { color, width, dash } = this.lineLook(item);
+        return [new Style({ zIndex, stroke: new Stroke({ color, width, lineDash: dash }) })];
       }
       case 'point': {
         const ic = this.icon(item.ref);
@@ -276,9 +283,9 @@ export class Stylist {
   }
 }
 
-/** Canvas angle of a true bearing: clockwise from east, the view's rotation applied. */
-function screenAngle(bearing: number, rotation: number): number {
-  return ((bearing - 90) * Math.PI) / 180 + rotation;
+/** Canvas angle of a true bearing, clockwise from east; the layer's canvas applies the view's rotation. */
+function screenAngle(bearing: number): number {
+  return ((bearing - 90) * Math.PI) / 180;
 }
 
 /** Scale denominator shown at a Web Mercator resolution and latitude, for ScaleMinimum. */

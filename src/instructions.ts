@@ -99,7 +99,7 @@ export function parseInstructions(src: string): DrawItem[] {
         augmented = { type: 'ray', bearing: Number(args[1]), length: Number(args[3]) };
         break;
       case 'ArcByRadius':
-        pendingArc = { type: 'arc', radius: Number(args[2]), start: Number(args[3]), extent: Number(args[4]) };
+        pendingArc = { type: 'arc', radius: Number(args[2]), start: args[3] ? Number(args[3]) : 0, extent: args[4] ? Number(args[4]) : 360 };
         break;
       case 'AugmentedPath':
         augmented = pendingArc;
