@@ -19,6 +19,7 @@ Not for navigation.
   instructions as OpenLayers features and styles: SVG symbols coloured per
   palette (Day, Dusk, Night), line styles, area fills, text, viewing groups,
   scale minimum.
+- `src/worker.ts`, `src/portray-client.ts`: the same in a web worker.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 
@@ -32,13 +33,19 @@ throttled 4x (roughly a Raspberry Pi 5):
 | 1,195 objects: parse, portray, draw | 0.7 s | 2.8 s |
 | 4,889 objects: parse, portray, draw | 1.3 s | 6.0 s |
 | safety contour changed, portrayed again | 0.07-0.34 s | 0.4-1.8 s |
-| one frame while panning | ~50 ms | ~250 ms |
+| dragging the map, slowest 5 % of frames (image layer) | 17 ms | 17 ms |
+| dragging the map, slowest 5 % of frames (vector layer) | 33 ms | 200 ms |
 
-Panning on a Pi needs tiles or a worker before this goes into a plotter.
+Parsing and portrayal run in a web worker (`src/worker.ts`,
+`src/portray-client.ts`), so the page stays responsive meanwhile.
+Chromium cannot throttle workers, so the throttled load times above were
+measured with everything on the main thread. The demo draws with a vector
+image layer: the chart is drawn once and the picture moves while panning;
+`#layer=vector` switches to the plain vector layer.
 
 ## Not yet
 
-Light sectors (`ArcByRadius`, `AugmentedPath`), update files (`.001`),
+Update files (`.001`),
 line style symbols, S-102/S-104/S-111 (HDF5) and the GML products.
 
 ## Setup
