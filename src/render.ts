@@ -1,0 +1,250 @@
+// Drawing items to OpenLayers features and styles.
+import Feature from 'ol/Feature.js';
+import type Geometry from 'ol/geom/Geometry.js';
+import Point from 'ol/geom/Point.js';
+import MultiPoint from 'ol/geom/MultiPoint.js';
+import LineString from 'ol/geom/LineString.js';
+import MultiLineString from 'ol/geom/MultiLineString.js';
+import Polygon from 'ol/geom/Polygon.js';
+import { fromLonLat } from 'ol/proj.js';
+import { Fill, Icon, Stroke, Style, Text } from 'ol/style.js';
+import { featureGeom, parseSpatialId, spatialGeom, type Geom } from './geometry.ts';
+import { parseInstructions, type DrawItem } from './instructions.ts';
+import type { S101Dataset } from './s101.ts';
+
+export const PX_PER_MM = 96 / 25.4;
+const PT_TO_PX = 96 / 72;
+
+export interface LineStyleDef {
+  interval: number;
+  width: number;
+  color: string;
+  dashes: [number, number][];
+  symbols: [string, number][];
+}
+
+export interface AreaFillDef {
+  symbol: string;
+  v1: [number, number];
+  v2: [number, number];
+}
+
+export interface Catalogue {
+  rules: Record<string, string>;
+  palettes: Record<string, Record<string, string>>;
+  symbols: Record<string, string>;
+  lineStyles: Record<string, LineStyleDef>;
+  areaFills: Record<string, AreaFillDef>;
+  context: { name: string; type: string; value: string }[];
+  fcLua: string;
+  hostLua: string;
+}
+
+function toOl(g: Geom): Geometry {
+  switch (g.type) {
+    case 'Point':
+      return new Point(fromLonLat(g.coord));
+    case 'MultiPoint':
+      return new MultiPoint(g.coords.map((c) => fromLonLat(c)));
+    case 'LineString':
+      return g.lines.length === 1 ? new LineString(g.lines[0].map((c) => fromLonLat(c))) : new MultiLineString(g.lines.map((l) => l.map((c) => fromLonLat(c))));
+    case 'Polygon':
+      return new Polygon(g.rings.map((r) => r.map((c) => fromLonLat(c))));
+  }
+}
+
+function asLines(g: Geometry): Geometry {
+  if (g instanceof Polygon) return new MultiLineString(g.getCoordinates());
+  return g;
+}
+
+function asPoint(g: Geometry): Geometry {
+  if (g instanceof Polygon) return g.getInteriorPoint();
+  if (g instanceof LineString) return new Point(g.getCoordinateAt(0.5));
+  if (g instanceof MultiLineString) {
+    const first = g.getLineString(0);
+    return first ? new Point(first.getCoordinateAt(0.5)) : g;
+  }
+  return g;
+}
+
+function geometryFor(ds: S101Dataset, item: DrawItem, own: Geometry | undefined): Geometry | undefined {
+  let g: Geometry | undefined = own;
+  if (item.augmentedPoint) g = new Point(fromLonLat(item.augmentedPoint));
+  else if (item.spatialRefs.length) {
+    const parts = item.spatialRefs.map((id) => spatialGeom(ds, { ...parseSpatialId(id), ornt: 1 })).filter((x): x is Geom => !!x);
+    if (parts.length === 1) g = toOl(parts[0]);
+    else if (parts.length) g = toOl({ type: 'LineString', lines: parts.flatMap((p) => (p.type === 'LineString' ? p.lines : [])) });
+  }
+  if (!g) return undefined;
+  if (item.kind === 'line') return asLines(g);
+  if (item.kind === 'point' || item.kind === 'text') return asPoint(g);
+  if ((item.kind === 'fill' || item.kind === 'pattern') && !(g instanceof Polygon)) return undefined;
+  return g;
+}
+
+export interface ChartFeatures {
+  features: Feature[];
+  /** viewing groups seen */
+  groups: Set<number>;
+}
+
+/** One OL feature per drawing item; the item rides along as property `item`. */
+export function buildFeatures(ds: S101Dataset, instructions: Map<string, string>): ChartFeatures {
+  const features: Feature[] = [];
+  const groups = new Set<number>();
+  for (const [id, src] of instructions) {
+    const f = ds.features.get(Number(id));
+    if (!f) continue;
+    const g = featureGeom(ds, f.spas);
+    const own = g ? toOl(g) : undefined;
+    for (const item of parseInstructions(src)) {
+      const geom = geometryFor(ds, item, own);
+      if (!geom) continue;
+      for (const vg of item.viewingGroups) groups.add(vg);
+      const of = new Feature({ geometry: geom });
+      of.set('item', item, true);
+      of.set('code', f.code, true);
+      features.push(of);
+    }
+  }
+  return { features, groups };
+}
+
+const TEXT_ALIGN: Record<string, CanvasTextAlign> = { Start: 'left', End: 'right', Center: 'center' };
+const TEXT_BASELINE: Record<string, CanvasTextBaseline> = { Top: 'top', Bottom: 'bottom', Center: 'middle', Baseline: 'alphabetic' };
+
+/** Styles for one colour palette, cached per drawing item shape. */
+export class Stylist {
+  private readonly cat: Catalogue;
+  private readonly colors: Record<string, string>;
+  private readonly css: string;
+  private readonly styles = new Map<string, Style[]>();
+  private readonly icons = new Map<string, { src: string; anchor: [number, number]; size: [number, number] }>();
+
+  constructor(cat: Catalogue, palette: string) {
+    this.cat = cat;
+    this.colors = cat.palettes[palette];
+    const rules = Object.entries(this.colors).map(([t, c]) => `.f${t}{fill:${c}}.s${t}{stroke:${c}}`);
+    this.css = `${rules.join('')}.f0{fill:none}.sl{stroke-linecap:round;stroke-linejoin:round}.layout{display:none}`;
+  }
+
+  color(token: string, transparency = 0): string {
+    const hex = this.colors[token] ?? '#ff00ff';
+    if (!transparency) return hex;
+    const a = Math.round((1 - transparency) * 255)
+      .toString(16)
+      .padStart(2, '0');
+    return hex + a;
+  }
+
+  private icon(name: string) {
+    let ic = this.icons.get(name);
+    if (ic) return ic;
+    const svg = this.cat.symbols[name];
+    if (!svg) return undefined;
+    const vb = /viewBox="([-\d.\s]+)"/.exec(svg)?.[1].trim().split(/\s+/).map(Number) ?? [0, 0, 1, 1];
+    const colored = svg.replace(/(<svg[^>]*>)/, `$1<style>${this.css}</style>`);
+    ic = {
+      src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(colored),
+      anchor: [-vb[0] / vb[2], -vb[1] / vb[3]],
+      size: [vb[2] * PX_PER_MM, vb[3] * PX_PER_MM]
+    };
+    this.icons.set(name, ic);
+    return ic;
+  }
+
+  private pattern(name: string): CanvasPattern | string {
+    const def = this.cat.areaFills[name];
+    const ic = def && this.icon(def.symbol);
+    if (!def || !ic) return 'rgba(0,0,0,0)';
+    const w = Math.max(1, Math.round(def.v1[0] * PX_PER_MM));
+    const h = Math.max(1, Math.round((def.v2[1] || def.v1[0]) * PX_PER_MM));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    const img = new Image();
+    img.src = ic.src;
+    const pat = ctx.createPattern(canvas, 'repeat')!;
+    img.onload = () => {
+      ctx.drawImage(img, w / 2 - ic.anchor[0] * ic.size[0], h / 2 - ic.anchor[1] * ic.size[1], ic.size[0], ic.size[1]);
+      this.onPatternReady?.();
+    };
+    return pat;
+  }
+
+  onPatternReady?: () => void;
+
+  style(item: DrawItem): Style[] {
+    const key = JSON.stringify([item.kind, item.ref, item.color, item.width, item.dash, item.rotation, item.offset, item.text, item.fontSize, item.fontColor, item.hAlign, item.vAlign, item.transparency, item.priority]);
+    let s = this.styles.get(key);
+    if (!s) {
+      s = this.make(item);
+      this.styles.set(key, s);
+    }
+    return s;
+  }
+
+  private make(item: DrawItem): Style[] {
+    const zIndex = item.priority;
+    switch (item.kind) {
+      case 'fill':
+        return [new Style({ zIndex, fill: new Fill({ color: this.color(item.ref, item.transparency) }) })];
+      case 'pattern':
+        return [new Style({ zIndex, fill: new Fill({ color: this.pattern(item.ref) }) })];
+      case 'line': {
+        if (item.ref === '_simple_') {
+          const lineDash = item.dash ? item.dash.map((v) => Math.max(v, 0.01) * PX_PER_MM) : undefined;
+          return [new Style({ zIndex, stroke: new Stroke({ color: this.color(item.color ?? 'CHBLK'), width: (item.width ?? 0.32) * PX_PER_MM, lineDash }) })];
+        }
+        const ls = this.cat.lineStyles[item.ref];
+        if (!ls) return [new Style({ zIndex, stroke: new Stroke({ color: '#ff00ff', width: 1 }) })];
+        const lineDash: number[] = [];
+        ls.dashes.forEach(([start, len], i) => {
+          const next = i + 1 < ls.dashes.length ? ls.dashes[i + 1][0] : ls.interval + ls.dashes[0][0];
+          lineDash.push(len * PX_PER_MM, Math.max(next - start - len, 0.01) * PX_PER_MM);
+        });
+        return [new Style({ zIndex, stroke: new Stroke({ color: this.color(ls.color), width: ls.width * PX_PER_MM, lineDash: lineDash.length ? lineDash : undefined }) })];
+      }
+      case 'point': {
+        const ic = this.icon(item.ref);
+        if (!ic) return [];
+        return [
+          new Style({
+            zIndex,
+            image: new Icon({
+              src: ic.src,
+              anchor: ic.anchor,
+              width: ic.size[0],
+              height: ic.size[1],
+              rotation: ((item.rotation ?? 0) * Math.PI) / 180,
+              rotateWithView: false,
+              displacement: [(item.offset?.[0] ?? 0) * PX_PER_MM, (item.offset?.[1] ?? 0) * PX_PER_MM]
+            })
+          })
+        ];
+      }
+      case 'text':
+        return [
+          new Style({
+            zIndex,
+            text: new Text({
+              text: item.text,
+              font: `${item.italic ? 'italic ' : ''}${(item.fontSize ?? 10) * PT_TO_PX}px Roboto, Arial, sans-serif`,
+              fill: new Fill({ color: this.color(item.fontColor ?? 'CHBLK') }),
+              textAlign: TEXT_ALIGN[item.hAlign ?? 'Start'],
+              textBaseline: TEXT_BASELINE[item.vAlign ?? 'Baseline'],
+              offsetX: (item.offset?.[0] ?? 0) * PX_PER_MM,
+              offsetY: -(item.offset?.[1] ?? 0) * PX_PER_MM
+            })
+          })
+        ];
+    }
+  }
+}
+
+/** Scale denominator shown at a Web Mercator resolution and latitude, for ScaleMinimum. */
+export function scaleAt(resolution: number, latDeg: number): number {
+  return (resolution * Math.cos((latDeg * Math.PI) / 180)) / 0.00028;
+}

@@ -1,0 +1,64 @@
+# s100
+
+S-100 charts for Signal K: a reader for IHO S-100 datasets and the IHO
+portrayal that draws them, for chart provider plugins and chart plotters.
+
+**Status: proof of concept.** It reads S-101 ENC cells and draws them with
+the official IHO S-101 portrayal catalogue, unmodified, in the browser.
+Not for navigation.
+
+## What it does
+
+- `src/iso8211.ts`, `src/s101.ts`: ISO 8211 reader and the S-101 dataset
+  (features, information types, attributes, spatial records).
+- `src/lua-data.ts`, `lua/host.lua`, `src/portray.ts`: runs the catalogue's
+  Lua rules (S-100 Part 9a) in [wasmoon](https://github.com/ceifa/wasmoon)
+  (Lua 5.4 in WebAssembly). The dataset is handed to Lua as tables, and
+  `host.lua` answers the catalogue's `Host*` calls from them.
+- `src/instructions.ts`, `src/geometry.ts`, `src/render.ts`: the drawing
+  instructions as OpenLayers features and styles: SVG symbols coloured per
+  palette (Day, Dusk, Night), line styles, area fills, text, viewing groups,
+  scale minimum.
+- `demo/`: a page that loads a cell, portrays it and shows the timings;
+  the safety contour can be changed live.
+
+## Measurements
+
+Two CHS sample cells near Québec, Chromium on a desktop, and with the CPU
+throttled 4x (roughly a Raspberry Pi 5):
+
+| | desktop | 4x throttled |
+|---|---|---|
+| 1,195 objects: parse, portray, draw | 0.7 s | 2.8 s |
+| 4,889 objects: parse, portray, draw | 1.3 s | 6.0 s |
+| safety contour changed, portrayed again | 0.07-0.34 s | 0.4-1.8 s |
+| one frame while panning | ~50 ms | ~250 ms |
+
+Panning on a Pi needs tiles or a worker before this goes into a plotter.
+
+## Not yet
+
+Light sectors (`ArcByRadius`, `AugmentedPath`), update files (`.001`),
+line style symbols, S-102/S-104/S-111 (HDF5) and the GML products.
+
+## Setup
+
+The catalogue and the data are not in this repository.
+
+1. Portrayal and feature catalogue: clone
+   [OpenS100](https://github.com/S-100ExpertTeam/OpenS100) (MPL-2.0); they
+   are in `ProgramData/PC/S101_Portrayal` and `ProgramData/FC/S-101_FC.xml`.
+   The licence of the IHO catalogues themselves is still to be confirmed.
+2. `S101_FC=<path to S-101_FC.xml> npm run fc` and
+   `S101_PC=<path to S101_Portrayal> npm run assets`.
+3. Sample data: the Canadian Hydrographic Service's unencrypted S-100
+   datasets; put `.000` cells in `demo/data/` and list them in
+   `demo/index.html`.
+4. `npm run demo`, then open http://localhost:8765/.
+
+`tools/bench.mjs` runs the demo in Playwright, optionally CPU throttled:
+`node tools/bench.mjs <cell> <throttle> <tag>`.
+
+## Licence
+
+Apache-2.0

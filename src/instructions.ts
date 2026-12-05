@@ -1,0 +1,133 @@
+// S-100 Part 9a drawing instructions to a flat list of drawing items.
+
+export type ItemKind = 'point' | 'line' | 'fill' | 'pattern' | 'text';
+
+export interface DrawItem {
+  kind: ItemKind;
+  viewingGroups: number[];
+  priority: number;
+  scaleMinimum?: number;
+  scaleMaximum?: number;
+  /** spatial ids replacing the feature geometry */
+  spatialRefs: string[];
+  augmentedPoint?: [number, number];
+  ref: string;
+  color?: string;
+  transparency?: number;
+  width?: number;
+  dash?: number[];
+  rotation?: number;
+  offset?: [number, number];
+  fontSize?: number;
+  fontColor?: string;
+  italic?: boolean;
+  hAlign?: string;
+  vAlign?: string;
+  text?: string;
+}
+
+export function parseInstructions(src: string): DrawItem[] {
+  const items: DrawItem[] = [];
+  let vg: number[] = [];
+  let priority = 0;
+  let scaleMinimum: number | undefined;
+  let scaleMaximum: number | undefined;
+  let spatialRefs: string[] = [];
+  let augmentedPoint: [number, number] | undefined;
+  let simple = { width: 0.32, color: 'CHBLK' };
+  let dash: number[] | undefined;
+  let rotation = 0;
+  let offset: [number, number] = [0, 0];
+  let fontSize = 10;
+  let fontColor = 'CHBLK';
+  let italic = false;
+  let hAlign = 'Start';
+  let vAlign = 'Baseline';
+
+  const base = (kind: ItemKind, ref: string): DrawItem => ({
+    kind,
+    viewingGroups: vg,
+    priority,
+    scaleMinimum,
+    scaleMaximum,
+    spatialRefs,
+    augmentedPoint,
+    ref
+  });
+
+  for (const part of src.split(';')) {
+    const colon = part.indexOf(':');
+    const cmd = colon < 0 ? part : part.slice(0, colon);
+    const arg = colon < 0 ? '' : part.slice(colon + 1);
+    const args = arg.split(',');
+    switch (cmd) {
+      case 'ViewingGroup':
+        vg = args.map(Number).filter((n) => !Number.isNaN(n));
+        break;
+      case 'DrawingPriority':
+        priority = Number(arg);
+        break;
+      case 'ScaleMinimum':
+        scaleMinimum = Number(arg);
+        break;
+      case 'ScaleMaximum':
+        scaleMaximum = Number(arg);
+        break;
+      case 'SpatialReference':
+        spatialRefs = [...spatialRefs, args[0]];
+        break;
+      case 'AugmentedPoint':
+        augmentedPoint = [Number(args[1]), Number(args[2])];
+        break;
+      case 'ClearGeometry':
+        spatialRefs = [];
+        augmentedPoint = undefined;
+        break;
+      case 'LineStyle':
+        if (args[0] === '_simple_') simple = { width: Number(args[2]) || 0.32, color: args[3] || 'CHBLK' };
+        break;
+      case 'Dash':
+        dash = [Number(args[0]), Number(args[1])];
+        break;
+      case 'Rotation':
+        rotation = Number(args[1]) || 0;
+        break;
+      case 'LocalOffset':
+        offset = [Number(args[0]) || 0, Number(args[1]) || 0];
+        break;
+      case 'FontSize':
+        fontSize = Number(arg);
+        break;
+      case 'FontColor':
+        fontColor = args[0];
+        break;
+      case 'FontSlant':
+        italic = arg === 'Italics';
+        break;
+      case 'TextAlignHorizontal':
+        hAlign = arg;
+        break;
+      case 'TextAlignVertical':
+        vAlign = arg;
+        break;
+      case 'PointInstruction':
+        items.push({ ...base('point', arg), rotation, offset });
+        break;
+      case 'LineInstruction':
+        if (arg === '_simple_') items.push({ ...base('line', arg), width: simple.width, color: simple.color, dash });
+        else items.push(base('line', arg));
+        dash = undefined;
+        break;
+      case 'ColorFill':
+        items.push({ ...base('fill', args[0]), transparency: Number(args[1]) || 0 });
+        break;
+      case 'AreaFillReference':
+        items.push(base('pattern', arg));
+        break;
+      case 'TextInstruction':
+        items.push({ ...base('text', ''), text: arg, fontSize, fontColor, italic, hAlign, vAlign, offset });
+        break;
+    }
+  }
+  return items;
+}

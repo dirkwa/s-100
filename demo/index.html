@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>S-101 PoC</title>
+<link rel="stylesheet" href="ol.css">
+<style>
+html,body{margin:0;height:100%;font:13px system-ui,sans-serif}
+#map{position:absolute;inset:0}
+#panel{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.92);padding:8px 10px;border-radius:6px;z-index:10;max-width:260px}
+#panel label{display:block;margin:3px 0}
+#timings{white-space:pre;font:11px ui-monospace,monospace;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+<b>S-101 · IHO Lua portrayal</b>
+<label>Cell <select id="cell"><option>101CA00P468N0712W.000</option><option>101CA00T460N0720W.000</option></select></label>
+<label>Palette <select id="palette"><option>Day</option><option>Dusk</option><option>Night</option></select></label>
+<label>Safety contour <input id="safety" type="number" value="10" step="1" style="width:4em"> m</label>
+<label><input id="info" type="checkbox"> Data quality / info groups</label>
+<div id="scale"></div>
+<div id="stats"></div>
+<div id="timings"></div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

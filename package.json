@@ -1,0 +1,27 @@
+{
+  "name": "s100",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ol": "^10.11.0",
+    "wasmoon": "^1.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
+    "typescript": "5.9"
+  },
+  "version": "0.0.0",
+  "description": "S-100 reader and IHO portrayal for Signal K plotters and chart providers",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "assets": "node tools/build-assets.ts $S101_PC data/fc-s101.json demo/assets",
+    "fc": "python3 tools/fc2json.py $S101_FC data/fc-s101.json",
+    "demo:build": "esbuild demo/main.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=demo/main.js --external:module --external:fs --external:path --external:url --external:child_process --external:crypto && cp node_modules/wasmoon/dist/glue.wasm node_modules/ol/ol.css demo/",
+    "demo": "npm run demo:build && cd demo && python3 -m http.server 8765",
+    "typecheck": "tsc --noEmit"
+  }
+}
