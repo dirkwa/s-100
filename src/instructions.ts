@@ -24,7 +24,14 @@ export interface DrawItem {
   hAlign?: string;
   vAlign?: string;
   text?: string;
+  /** a path in millimetres around the feature's point, for light sectors */
+  augmented?: AugmentedPath;
 }
+
+/** Angles are true bearings in degrees, lengths in millimetres on the screen. */
+export type AugmentedPath =
+  | { type: 'ray'; bearing: number; length: number }
+  | { type: 'arc'; radius: number; start: number; extent: number };
 
 export function parseInstructions(src: string): DrawItem[] {
   const items: DrawItem[] = [];
@@ -34,8 +41,11 @@ export function parseInstructions(src: string): DrawItem[] {
   let scaleMaximum: number | undefined;
   let spatialRefs: string[] = [];
   let augmentedPoint: [number, number] | undefined;
-  let simple = { width: 0.32, color: 'CHBLK' };
+  let simple: { width: number; color: string; dash?: number[] } = { width: 0.32, color: 'CHBLK' };
   let dash: number[] | undefined;
+  let interval: number;
+  let augmented: AugmentedPath | undefined;
+  let pendingArc: AugmentedPath | undefined;
   let rotation = 0;
   let offset: [number, number] = [0, 0];
   let fontSize = 10;
@@ -82,9 +92,25 @@ export function parseInstructions(src: string): DrawItem[] {
       case 'ClearGeometry':
         spatialRefs = [];
         augmentedPoint = undefined;
+        augmented = undefined;
+        pendingArc = undefined;
+        break;
+      case 'AugmentedRay':
+        augmented = { type: 'ray', bearing: Number(args[1]), length: Number(args[3]) };
+        break;
+      case 'ArcByRadius':
+        pendingArc = { type: 'arc', radius: Number(args[2]), start: Number(args[3]), extent: Number(args[4]) };
+        break;
+      case 'AugmentedPath':
+        augmented = pendingArc;
+        pendingArc = undefined;
         break;
       case 'LineStyle':
-        if (args[0] === '_simple_') simple = { width: Number(args[2]) || 0.32, color: args[3] || 'CHBLK' };
+        if (args[0] === '_simple_') {
+          interval = Number(args[1]) || 0;
+          simple = { width: Number(args[2]) || 0.32, color: args[3] || 'CHBLK', dash: dash && interval > dash[1] ? [dash[1], interval - dash[1]] : undefined };
+          dash = undefined;
+        }
         break;
       case 'Dash':
         dash = [Number(args[0]), Number(args[1])];
@@ -114,9 +140,9 @@ export function parseInstructions(src: string): DrawItem[] {
         items.push({ ...base('point', arg), rotation, offset });
         break;
       case 'LineInstruction':
-        if (arg === '_simple_') items.push({ ...base('line', arg), width: simple.width, color: simple.color, dash });
-        else items.push(base('line', arg));
-        dash = undefined;
+        if (arg === '_simple_') {
+          items.push({ ...base('line', arg), width: simple.width, color: simple.color, dash: simple.dash, augmented });
+        } else items.push({ ...base('line', arg), augmented });
         break;
       case 'ColorFill':
         items.push({ ...base('fill', args[0]), transparency: Number(args[1]) || 0 });
