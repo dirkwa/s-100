@@ -2,7 +2,8 @@
 
 A reader for IHO S-100 datasets and the IHO portrayal that draws them, for
 Signal K chart provider plugins (the reader) and chart plotters such as
-Freeboard-SK (the portrayal). Today it covers S-101 ENCs. Not for
+Freeboard-SK (the portrayal). Today it covers S-101 ENCs and reads S-102,
+S-104 and S-111. Not for
 navigation.
 
 ## Module map (`src/`)
@@ -28,12 +29,17 @@ navigation.
   viewing groups, scale minimum.
 - `worker.ts`, `portray-client.ts` — parsing and portrayal in a web worker,
   and the page's side of it.
-- `s102.ts` — S-102 depth grids from HDF5 (h5wasm), read as raw bytes
-  since h5wasm's own reading makes an array per node.
+- `hdf5.ts` — what the HDF5 products share: the file in h5wasm's memory,
+  attributes, fill values, and compound members read as raw bytes, since
+  h5wasm's own reading makes an array per record.
+- `s102.ts` — S-102 depth grids.
+- `time-series.ts` — time series coverages on a grid or at positions, read
+  a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
+  currents) are built on it.
 - `demo/` — a page that loads a cell, portrays it and shows timings.
 - `tools/` — the demo's catalogue (`build-assets.ts`), the
-  Playwright benchmark (`bench.ts`) and the made-up S-102 test file
-  (`s102-fixture.py`, h5py).
+  Playwright benchmark (`bench.ts`) and the made-up HDF5 test files
+  (`s102-fixture.py`, `time-series-fixtures.py`, h5py).
 
 ## Contracts
 

@@ -33,6 +33,11 @@ Not for navigation.
   [h5wasm](https://github.com/usnistgov/h5wasm): each coverage's depth and
   uncertainty grid with its origin and spacing, no data as NaN. A million
   nodes take about 150 ms in Node.
+- `src/s104.ts`, `src/s111.ts`: S-104 water levels (height and trend) and
+  S-111 surface currents (speed and direction), on a regular grid or at
+  listed positions, with the time of each step. A dataset holds days of
+  them, so `openS104`/`openS111` read one time at a time (`read(index)`)
+  and must be `close`d.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 
@@ -70,7 +75,8 @@ peer dependency, needed only by `render`, `geometry` and the worker client.
 
 ## Not yet
 
-Line style symbols, S-104/S-111 (HDF5) and the GML products.
+Line style symbols, S-104 and S-111 station time series (data coding
+formats 7 and 8) and the GML products.
 
 ## Setup
 
