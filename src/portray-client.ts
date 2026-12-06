@@ -7,8 +7,14 @@ export class PortrayalClient {
   private pending: { answer: (r: WorkerResponse) => void; fail: (e: Error) => void }[] = []
   private failed: Error | undefined
 
-  constructor(workerUrl: string | URL) {
-    this.worker = new Worker(workerUrl, { type: 'module' })
+  /**
+   * Takes the worker's URL, or a worker already started: a bundler (Angular,
+   * Vite, webpack) only bundles a worker it finds as `new Worker(new URL(...))`
+   * in the app's own code, which then imports `s-100/worker`.
+   */
+  constructor(worker: string | URL | Worker) {
+    // Duck-typed, not `instanceof URL`: a URL made in another realm (an iframe) is still a URL.
+    this.worker = isWorker(worker) ? worker : new Worker(worker, { type: 'module' })
     this.worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       this.pending.shift()?.answer(e.data)
     }
@@ -68,4 +74,8 @@ function isType<T extends WorkerResponse['type']>(
   type: T
 ): r is Extract<WorkerResponse, { type: T }> {
   return r.type === type
+}
+
+function isWorker(worker: string | URL | Worker): worker is Worker {
+  return typeof worker === 'object' && 'postMessage' in worker
 }
