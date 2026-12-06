@@ -33,6 +33,8 @@ navigation.
   attributes, fill values, and compound members read as raw bytes, since
   h5wasm's own reading makes an array per record.
 - `s102.ts` — S-102 depth grids.
+- `depth.ts` — an S-102 grid in the S-52 depth shades for the mariner's
+  contours, and its depth contours (marching squares) as lon/lat lines.
 - `time-series.ts` — time series coverages on a grid or at positions, read
   a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
   currents) are built on it.
