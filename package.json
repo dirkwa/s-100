@@ -1,19 +1,38 @@
 {
-  "name": "s100",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "ol": "^10.11.0",
-    "wasmoon": "^1.16.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.7",
-    "esbuild": "^0.28.2",
-    "typescript": "5.9"
-  },
+  "name": "s-100",
   "version": "0.0.0",
   "description": "S-100 reader and IHO portrayal for Signal K plotters and chart providers",
   "license": "Apache-2.0",
+  "keywords": [
+    "s-100",
+    "s-101",
+    "enc",
+    "iho",
+    "nautical-chart",
+    "ecdis",
+    "signalk"
+  ],
+  "homepage": "https://github.com/dirkwa/s-100#readme",
+  "bugs": {
+    "url": "https://github.com/dirkwa/s-100/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dirkwa/s-100.git"
+  },
+  "type": "module",
+  "exports": {
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./lua/host.lua": "./lua/host.lua",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "lua"
+  ],
   "engines": {
     "node": ">=22.18"
   },
@@ -22,6 +41,25 @@
     "fc": "python3 tools/fc2json.py $S101_FC data/fc-s101.json",
     "demo:build": "esbuild demo/main.ts src/worker.ts --bundle --format=esm --platform=browser --target=es2022 --outdir=demo --entry-names=[name] --external:module --external:fs --external:path --external:url --external:child_process --external:crypto && cp node_modules/wasmoon/dist/glue.wasm node_modules/ol/ol.css demo/",
     "demo": "npm run demo:build && cd demo && python3 -m http.server 8765",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "wasmoon": "^1.16.0"
+  },
+  "peerDependencies": {
+    "ol": "^10.11.0"
+  },
+  "peerDependenciesMeta": {
+    "ol": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
+    "ol": "^10.11.0",
+    "typescript": "5.9"
   }
 }

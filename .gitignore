@@ -7,3 +7,4 @@ demo/glue.wasm
 demo/ol.css
 data
 demo/worker.js
+dist/
