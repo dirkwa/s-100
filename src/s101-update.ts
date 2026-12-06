@@ -31,7 +31,8 @@ export interface Assoc {
 }
 
 export interface Rec extends Omit<RawRecord, 'attr' | 'inas' | 'fasc' | 'ruin'> {
-  attr: AttrTree[][];
+  /** The record's attributes, from all of its ATTR fields. */
+  attr: AttrTree[];
   inas: Assoc[];
   fasc: Assoc[];
 }
@@ -95,12 +96,12 @@ const toAssoc = (a: AssocRow, rec: RawRecord): Assoc => {
   return { rrnm: a.rrnm, rrid: a.rrid, association: a.association, role: a.role, attrs };
 };
 
-function attrTrees(r: RawRecord): AttrTree[][] {
-  return r.attr.map((rows) => {
-    const roots: AttrTree[] = [];
-    applyAttrRows(roots, rows, true, r);
-    return roots;
-  });
+// A record's ATTR fields only split one attribute set, so updates address it as a whole; PAIX stays
+// local to each field.
+function attrTrees(r: RawRecord): AttrTree[] {
+  const roots: AttrTree[] = [];
+  for (const rows of r.attr) applyAttrRows(roots, rows, true, r);
+  return roots;
 }
 
 function toRec(r: RawRecord): Rec {
@@ -199,10 +200,7 @@ function modify(t: Rec, u: RawRecord) {
   t.rver = u.rver;
   t.inas = updateAssocs(t.inas, u.inas, u);
   if (u.tag === 'IRID' || u.tag === 'FRID') {
-    u.attr.forEach((rows, i) => {
-      while (t.attr.length <= i) t.attr.push([]);
-      applyAttrRows(t.attr[i], rows, false, u);
-    });
+    for (const rows of u.attr) applyAttrRows(t.attr, rows, false, u);
   }
   switch (u.tag) {
     case 'PRID':
@@ -246,7 +244,11 @@ function updateAssocs(target: Assoc[], updates: AssocRow[], rec: RawRecord): Ass
       out.push(toAssoc(a, rec));
       continue;
     }
-    const pos = out.findIndex((t) => t.rrnm === a.rrnm && t.rrid === a.rrid);
+    // A link is named by its target, association and role; a modification that changes the
+    // association or role can only name it by its target.
+    const sameTarget = (t: Assoc) => t.rrnm === a.rrnm && t.rrid === a.rrid;
+    let pos = out.findIndex((t) => sameTarget(t) && t.association === a.association && t.role === a.role);
+    if (pos < 0) pos = out.findIndex(sameTarget);
     if (pos < 0) fail(rec, `association with ${a.rrnm}:${a.rrid} not found`);
     if (a.instruction === DELETE) out.splice(pos, 1);
     else if (a.instruction === MODIFY) {

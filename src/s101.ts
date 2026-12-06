@@ -135,7 +135,7 @@ export function toDataset(cell: MergedCell): S101Dataset {
     const inas = r.inas.map(infoAssoc);
     switch (r.tag) {
       case 'IRID':
-        ds.information.set(r.rcid, { id: r.rcid, code: r.code, attrs: attrNodes(r.attr.flat()), inas });
+        ds.information.set(r.rcid, { id: r.rcid, code: r.code, attrs: attrNodes(r.attr), inas });
         break;
       case 'PRID':
         if (r.point) {
@@ -175,7 +175,7 @@ export function toDataset(cell: MergedCell): S101Dataset {
         ds.features.set(r.rcid, {
           id: r.rcid,
           code: r.code,
-          attrs: attrNodes(r.attr.flat()),
+          attrs: attrNodes(r.attr),
           inas,
           spas: r.spas.map((x) => ({
             rrnm: x.rrnm,

@@ -77,7 +77,7 @@ test('feature spatial associations, masks and identifier are updated', () => {
 test('nested attributes and information associations are updated', () => {
   const r = cell('information_type_update').records.get('150:1')!;
   assert.equal(r.rver, 2);
-  assert.deepEqual(simplify(r.attr.flat()), [
+  assert.deepEqual(simplify(r.attr), [
     { spatialAccuracy: [{ horizontalPositionUncertainty: [{ uncertaintyFixed: '3.5' }] }] },
     {
       lightSector: [
@@ -100,7 +100,7 @@ test('nested attributes and information associations are updated', () => {
 
 test('feature attributes and the attributes of its associations are updated', () => {
   const r = cell('feature_update_attr_inas_fasc').records.get('100:1')!;
-  assert.deepEqual(simplify(r.attr.flat()), [{ text: 'my text ATTR updated' }]);
+  assert.deepEqual(simplify(r.attr), [{ text: 'my text ATTR updated' }]);
   assert.deepEqual(simplify(r.inas[0].attrs), [{ text: 'my text INAS updated' }]);
   assert.deepEqual(
     r.fasc.map((a) => [a.rrid, a.association, a.role, simplify(a.attrs)]),
@@ -161,4 +161,29 @@ test('a coordinate update with no entries is rejected', () => {
   mp.coordControl = { ...mp.coordControl!, count: 0 };
   mp.coords = undefined;
   assert.throws(() => applyUpdate(baseCell(records('multipoint_2d_update.000')), u), /count 0/);
+});
+
+test('an update finds an attribute in any of the base record ATTR fields', () => {
+  const base = records('feature_update_attr_inas_fasc.000');
+  const f = base.records.find((r) => r.tag === 'FRID' && r.rcid === 1)!;
+  f.attr.unshift([{ code: 'categoryOfLandmark', atix: 1, paix: 0, atin: 1, value: '5' }]);
+  const cell = baseCell(base);
+  applyUpdate(cell, records('feature_update_attr_inas_fasc.001'));
+  assert.deepEqual(simplify(cell.records.get('100:1')!.attr), [{ categoryOfLandmark: '5' }, { text: 'my text ATTR updated' }]);
+});
+
+test('an association update changes the link with its association and role', () => {
+  const base = records('feature_update_attr_inas_fasc.000');
+  const f = base.records.find((r) => r.tag === 'FRID' && r.rcid === 1)!;
+  f.fasc.unshift({ ...f.fasc[0], role: 'other', attrs: [] });
+  const cell = baseCell(base);
+  applyUpdate(cell, records('feature_update_attr_inas_fasc.001'));
+  const r = cell.records.get('100:1')!;
+  assert.deepEqual(
+    r.fasc.map((a) => [a.role, simplify(a.attrs)]),
+    [
+      ['other', []],
+      ['defines', [{ text: 'my text FASC updated' }]]
+    ]
+  );
 });
