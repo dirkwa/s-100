@@ -1,0 +1,69 @@
+# s100
+
+A reader for IHO S-100 datasets and the IHO portrayal that draws them, for
+Signal K chart provider plugins (the reader) and chart plotters such as
+Freeboard-SK (the portrayal). Today it covers S-101 ENCs. Not for
+navigation.
+
+## Module map (`src/`)
+
+- `iso8211.ts` — ISO/IEC 8211 reader (S-100 Part 10a encoding).
+- `s101.ts` — an S-101 cell as plain records: features, information types,
+  attributes, spatial records, with coordinates in degrees.
+- `lua-data.ts` — the dataset and the feature catalogue as Lua table
+  constructors, so the rules never call back into JS for data.
+- `portray.ts` — runs the catalogue's Lua rules (S-100 Part 9a) in wasmoon;
+  `lua/host.lua` answers the catalogue's `Host*` calls from those tables.
+- `instructions.ts` — parses the drawing instructions the rules emit.
+- `geometry.ts` — feature geometry in lon/lat from the spatial records.
+- `render.ts` — drawing instructions as OpenLayers features and styles:
+  symbols per palette, line styles, area fills, text, light sectors,
+  viewing groups, scale minimum.
+- `worker.ts`, `portray-client.ts` — parsing and portrayal in a web worker,
+  and the page's side of it.
+- `demo/` — a page that loads a cell, portrays it and shows timings.
+- `tools/` — catalogue conversion (`fc2json.py`, `build-assets.ts`) and the
+  Playwright benchmark (`bench.mjs`).
+
+## Contracts
+
+- **The IHO catalogues stay unmodified and out of the repository.** The
+  S-101 portrayal and feature catalogues are IHO material (no adaptation
+  without written permission); they are read from OpenS100 or the IHO
+  registry at build time. Never commit them, their converted output
+  (`demo/assets`, `data/`) or cells (`demo/data`).
+- **The rules see the dataset only through `host.lua`.** A rule that needs
+  more data gets it from the tables `lua-data.ts` writes, never by patching
+  a rule.
+
+## Gotchas
+
+- **ESM with `.ts` imports.** Relative imports name the `.ts` file; Node
+  (22.18+) strips the types, so tests and tools run without a build step,
+  and esbuild bundles the demo.
+- **Chromium cannot throttle workers.** CPU-throttled timings in
+  `tools/bench.mjs` only apply to the main thread.
+- **Coordinates are stored as integers** scaled by the cell's CMFX/CMFY/CMFZ;
+  divide only when building the dataset.
+
+## Commands
+
+- `npm run typecheck` — tsc over `src/`, `demo/main.ts`, `tools/` and `test/`
+- `npm test` — node's test runner over `test/*.test.ts`
+- `npm run demo` — build the demo and serve it on port 8765 (needs the
+  catalogue assets, see `README.md`)
+
+## Workflow
+
+- Conventional commits and PR titles: `<type>(<scope>): <subject>`. PR
+  titles become the release notes, credited to the PR's author.
+- One logical change per PR. Branch names `feat/…`, `fix/…`, `chore/…`.
+- **Squash-merge PRs.** The release gate reads commit subjects, so the PR
+  title must be the commit subject on `main`.
+- **Releases are release-please.** Releasable merges (`feat`, `fix`, `perf`,
+  `revert`, `type!`, `build(deps)`) update a standing `chore: release X.Y.Z`
+  PR; merging it tags and creates the GitHub Release. Never edit the version
+  by hand; steer a bump with a `Release-As: X.Y.Z` footer. There is no
+  `CHANGELOG.md`: the Releases page is the changelog. Not published to npm
+  yet.
+- No AI attribution in commits or PRs.
