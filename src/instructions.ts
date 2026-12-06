@@ -24,6 +24,20 @@ export interface DrawItem {
   hAlign?: string;
   vAlign?: string;
   text?: string;
+  /** a path around the feature's point, for light sectors */
+  augmented?: AugmentedPath;
+}
+
+/** Angles are true bearings in degrees, a negative extent anticlockwise; lengths are metres on the ground when `geographic`, else millimetres on the screen. */
+export type AugmentedSegment =
+  | { type: 'ray'; bearing: number; length: number }
+  | { type: 'arc'; centre: [number, number]; radius: number; start: number; extent: number };
+
+/** `localCentres`: arc centres are millimetres from the feature's point (x right, y up), else they are not supported and arcs centre on the point. */
+export interface AugmentedPath {
+  segments: AugmentedSegment[];
+  geographic: boolean;
+  localCentres?: boolean;
 }
 
 export function parseInstructions(src: string): DrawItem[] {
@@ -34,8 +48,11 @@ export function parseInstructions(src: string): DrawItem[] {
   let scaleMaximum: number | undefined;
   let spatialRefs: string[] = [];
   let augmentedPoint: [number, number] | undefined;
-  let simple = { width: 0.32, color: 'CHBLK' };
+  let simple: { width: number; color: string; dash?: number[] } = { width: 0.32, color: 'CHBLK' };
   let dash: number[] | undefined;
+  let interval: number;
+  let augmented: AugmentedPath | undefined;
+  let pendingSegments: AugmentedSegment[] = [];
   let rotation = 0;
   let offset: [number, number] = [0, 0];
   let fontSize = 10;
@@ -78,13 +95,35 @@ export function parseInstructions(src: string): DrawItem[] {
         break;
       case 'AugmentedPoint':
         augmentedPoint = [Number(args[1]), Number(args[2])];
+        augmented = undefined;
         break;
       case 'ClearGeometry':
         spatialRefs = [];
         augmentedPoint = undefined;
+        augmented = undefined;
+        pendingSegments = [];
+        break;
+      case 'AugmentedRay':
+        augmentedPoint = undefined;
+        augmented = { segments: [{ type: 'ray', bearing: Number(args[1]), length: Number(args[3]) }], geographic: args[2] === 'GeographicCRS' };
+        break;
+      case 'ArcByRadius':
+        pendingSegments = [
+          ...pendingSegments,
+          { type: 'arc', centre: [Number(args[0]) || 0, Number(args[1]) || 0], radius: Number(args[2]), start: args[3] ? Number(args[3]) : 0, extent: args[4] ? Number(args[4]) : 360 }
+        ];
+        break;
+      case 'AugmentedPath':
+        augmentedPoint = undefined;
+        augmented = pendingSegments.length ? { segments: pendingSegments, geographic: args[2] === 'GeographicCRS', localCentres: args[0] !== 'GeographicCRS' } : undefined;
+        pendingSegments = [];
         break;
       case 'LineStyle':
-        if (args[0] === '_simple_') simple = { width: Number(args[2]) || 0.32, color: args[3] || 'CHBLK' };
+        if (args[0] === '_simple_') {
+          interval = Number(args[1]) || 0;
+          simple = { width: Number(args[2]) || 0.32, color: args[3] || 'CHBLK', dash: dash && interval > dash[1] ? [dash[1], interval - dash[1]] : undefined };
+        }
+        dash = undefined;
         break;
       case 'Dash':
         dash = [Number(args[0]), Number(args[1])];
@@ -114,9 +153,9 @@ export function parseInstructions(src: string): DrawItem[] {
         items.push({ ...base('point', arg), rotation, offset });
         break;
       case 'LineInstruction':
-        if (arg === '_simple_') items.push({ ...base('line', arg), width: simple.width, color: simple.color, dash });
-        else items.push(base('line', arg));
-        dash = undefined;
+        if (arg === '_simple_') {
+          items.push({ ...base('line', arg), width: simple.width, color: simple.color, dash: simple.dash, augmented });
+        } else items.push({ ...base('line', arg), augmented });
         break;
       case 'ColorFill':
         items.push({ ...base('fill', args[0]), transparency: Number(args[1]) || 0 });

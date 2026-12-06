@@ -8,7 +8,7 @@ import type Feature from 'ol/Feature.js';
 import { readS101, type S101Dataset } from '../src/s101.ts';
 import { datasetToLua } from '../src/lua-data.ts';
 import { Portrayer, type ContextParameter } from '../src/portray.ts';
-import { buildFeatures, scaleAt, Stylist, type Catalogue } from '../src/render.ts';
+import { AUGMENTED_RENDER_BUFFER, buildFeatures, scaleAt, Stylist, type Catalogue } from '../src/render.ts';
 import type { DrawItem } from '../src/instructions.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -35,6 +35,7 @@ let ignoreScaleMin = false;
 const source = new VectorSource<Feature>();
 const layer = new VectorLayer({
   source,
+  renderBuffer: AUGMENTED_RENDER_BUFFER,
   declutter: false,
   updateWhileInteracting: false,
   style: (f, res) => {

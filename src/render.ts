@@ -1,18 +1,22 @@
 // Drawing items to OpenLayers features and styles.
 import Feature from 'ol/Feature.js';
+import type { FeatureLike } from 'ol/Feature.js';
 import type Geometry from 'ol/geom/Geometry.js';
+import Circle from 'ol/geom/Circle.js';
 import Point from 'ol/geom/Point.js';
 import MultiPoint from 'ol/geom/MultiPoint.js';
 import LineString from 'ol/geom/LineString.js';
 import MultiLineString from 'ol/geom/MultiLineString.js';
 import Polygon from 'ol/geom/Polygon.js';
-import { fromLonLat } from 'ol/proj.js';
+import { fromLonLat, toLonLat } from 'ol/proj.js';
 import { Fill, Icon, Stroke, Style, Text } from 'ol/style.js';
 import { featureGeom, parseSpatialId, spatialGeom, type Geom } from './geometry.ts';
-import { parseInstructions, type DrawItem } from './instructions.ts';
+import { parseInstructions, type AugmentedPath, type DrawItem } from './instructions.ts';
 import type { S101Dataset } from './s101.ts';
 
 export const PX_PER_MM = 96 / 25.4;
+/** Screen-sized augmented paths of the S-101 catalogue reach at most 26 mm from their light; a layer drawing them needs this render buffer. */
+export const AUGMENTED_RENDER_BUFFER = Math.ceil(30 * PX_PER_MM);
 const PT_TO_PX = 96 / 72;
 
 export interface LineStyleDef {
@@ -68,6 +72,23 @@ function asPoint(g: Geometry): Geometry {
   return g;
 }
 
+/**
+ * A ground-sized path gets a circle covering its reach, so the layer selects it while any part is in view;
+ * the style draws it from the circle's centre.
+ */
+function augmentedGeometry(anchor: Geometry, path: AugmentedPath): Geometry {
+  if (!path.geographic || !(anchor instanceof Point)) return anchor;
+  const reach = Math.max(...path.segments.map((s) => (s.type === 'ray' ? s.length : s.radius)));
+  const center = anchor.getCoordinates();
+  const mapUnitsPerMetre = 1 / Math.cos((toLonLat(center)[1] * Math.PI) / 180);
+  return new Circle(center, reach * mapUnitsPerMetre);
+}
+
+const augmentedAnchor = (f: FeatureLike): Geometry | undefined => {
+  const g = f.getGeometry();
+  return g instanceof Circle ? new Point(g.getCenter()) : (g as Geometry | undefined);
+};
+
 function geometryFor(ds: S101Dataset, item: DrawItem, own: Geometry | undefined): Geometry | undefined {
   let g: Geometry | undefined = own;
   if (item.augmentedPoint) g = new Point(fromLonLat(item.augmentedPoint));
@@ -77,6 +98,7 @@ function geometryFor(ds: S101Dataset, item: DrawItem, own: Geometry | undefined)
     else if (parts.length) g = toOl({ type: 'LineString', lines: parts.flatMap((p) => (p.type === 'LineString' ? p.lines : [])) });
   }
   if (!g) return undefined;
+  if (item.augmented) return augmentedGeometry(asPoint(g), item.augmented);
   if (item.kind === 'line') return asLines(g);
   if (item.kind === 'point' || item.kind === 'text') return asPoint(g);
   if ((item.kind === 'fill' || item.kind === 'pattern') && !(g instanceof Polygon)) return undefined;
@@ -177,13 +199,75 @@ export class Stylist {
   onPatternReady?: () => void;
 
   style(item: DrawItem): Style[] {
-    const key = JSON.stringify([item.kind, item.ref, item.color, item.width, item.dash, item.rotation, item.offset, item.text, item.fontSize, item.fontColor, item.hAlign, item.vAlign, item.transparency, item.priority]);
+    const key = JSON.stringify([item.kind, item.ref, item.augmented, item.color, item.width, item.dash, item.rotation, item.offset, item.text, item.fontSize, item.fontColor, item.hAlign, item.vAlign, item.transparency, item.priority]);
     let s = this.styles.get(key);
     if (!s) {
       s = this.make(item);
       this.styles.set(key, s);
     }
     return s;
+  }
+
+  /** Colour, width and dash in pixels of a simple or a named catalogue line style. */
+  private lineLook(item: DrawItem): { color: string; width: number; dash?: number[] } {
+    if (item.ref === '_simple_') {
+      return {
+        color: this.color(item.color ?? 'CHBLK'),
+        width: (item.width ?? 0.32) * PX_PER_MM,
+        dash: item.dash?.map((v) => Math.max(v, 0.01) * PX_PER_MM)
+      };
+    }
+    const ls = this.cat.lineStyles[item.ref];
+    if (!ls) return { color: '#ff00ff', width: 1 };
+    const dash: number[] = [];
+    ls.dashes.forEach(([start, len], i) => {
+      const next = i + 1 < ls.dashes.length ? ls.dashes[i + 1][0] : ls.interval + ls.dashes[0][0];
+      dash.push(len * PX_PER_MM, Math.max(next - start - len, 0.01) * PX_PER_MM);
+    });
+    return { color: this.color(ls.color), width: ls.width * PX_PER_MM, dash: dash.length ? dash : undefined };
+  }
+
+  private augmentedStyle(item: DrawItem, path: AugmentedPath): Style {
+    const { color, width, dash } = this.lineLook(item);
+    return new Style({
+      zIndex: item.priority,
+      geometry: augmentedAnchor,
+      renderer: (coords, state) => {
+        const [x, y] = coords as number[];
+        const mm = PX_PER_MM * state.pixelRatio;
+        const geometry = state.geometry as Point;
+        const groundPerPixel = state.resolution * Math.cos((toLonLat(geometry.getCoordinates())[1] * Math.PI) / 180);
+        const metres = state.pixelRatio / groundPerPixel;
+        const k = path.geographic ? metres : mm;
+        const ctx = state.context;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width * state.pixelRatio;
+        ctx.lineCap = 'butt';
+        ctx.setLineDash(dash ? dash.map((v) => v * state.pixelRatio) : []);
+        ctx.beginPath();
+        for (const seg of path.segments) {
+          if (seg.type === 'ray') {
+            const a = screenAngle(seg.bearing);
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + Math.cos(a) * seg.length * k, y + Math.sin(a) * seg.length * k);
+          } else {
+            const [ox, oy] = path.localCentres ? seg.centre : [0, 0];
+            // LocalCRS is screen-aligned, but this canvas turns with the view (clockwise by state.rotation).
+            const cos = Math.cos(state.rotation);
+            const sin = Math.sin(state.rotation);
+            const cx = x + (ox * cos - oy * sin) * mm;
+            const cy = y + (-ox * sin - oy * cos) * mm;
+            const a0 = screenAngle(seg.start);
+            const a1 = a0 + (seg.extent * Math.PI) / 180;
+            ctx.moveTo(cx + Math.cos(a0) * seg.radius * k, cy + Math.sin(a0) * seg.radius * k);
+            ctx.arc(cx, cy, seg.radius * k, a0, a1, seg.extent < 0);
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
   }
 
   private make(item: DrawItem): Style[] {
@@ -194,18 +278,9 @@ export class Stylist {
       case 'pattern':
         return [new Style({ zIndex, fill: new Fill({ color: this.pattern(item.ref) }) })];
       case 'line': {
-        if (item.ref === '_simple_') {
-          const lineDash = item.dash ? item.dash.map((v) => Math.max(v, 0.01) * PX_PER_MM) : undefined;
-          return [new Style({ zIndex, stroke: new Stroke({ color: this.color(item.color ?? 'CHBLK'), width: (item.width ?? 0.32) * PX_PER_MM, lineDash }) })];
-        }
-        const ls = this.cat.lineStyles[item.ref];
-        if (!ls) return [new Style({ zIndex, stroke: new Stroke({ color: '#ff00ff', width: 1 }) })];
-        const lineDash: number[] = [];
-        ls.dashes.forEach(([start, len], i) => {
-          const next = i + 1 < ls.dashes.length ? ls.dashes[i + 1][0] : ls.interval + ls.dashes[0][0];
-          lineDash.push(len * PX_PER_MM, Math.max(next - start - len, 0.01) * PX_PER_MM);
-        });
-        return [new Style({ zIndex, stroke: new Stroke({ color: this.color(ls.color), width: ls.width * PX_PER_MM, lineDash: lineDash.length ? lineDash : undefined }) })];
+        if (item.augmented) return [this.augmentedStyle(item, item.augmented)];
+        const { color, width, dash } = this.lineLook(item);
+        return [new Style({ zIndex, stroke: new Stroke({ color, width, lineDash: dash }) })];
       }
       case 'point': {
         const ic = this.icon(item.ref);
@@ -242,6 +317,11 @@ export class Stylist {
         ];
     }
   }
+}
+
+/** Canvas angle of a true bearing, clockwise from east; the layer's canvas applies the view's rotation. */
+function screenAngle(bearing: number): number {
+  return ((bearing - 90) * Math.PI) / 180;
 }
 
 /** Scale denominator shown at a Web Mercator resolution and latitude, for ScaleMinimum. */
