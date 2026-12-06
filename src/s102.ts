@@ -38,9 +38,10 @@ export async function readS102(bytes: Uint8Array): Promise<S102Dataset> {
   const { FS } = module
   const path = `/s102-${String(++files)}.h5`
   FS.writeFile(path, bytes)
-  const file = new h5wasm.File(path, 'r')
+  let file: InstanceType<typeof h5wasm.File> | undefined
   try {
-    const fill = fillValue(file)
+    file = new h5wasm.File(path, 'r')
+    const fill = fillValues(file)
     const coverage = file.get(COVERAGE) as Group | null
     if (!coverage) {
       throw new Error('not an S-102 dataset: no BathymetryCoverage')
@@ -57,23 +58,30 @@ export async function readS102(bytes: Uint8Array): Promise<S102Dataset> {
       grids
     }
   } finally {
-    file.close()
+    file?.close()
     FS.unlink(path)
   }
 }
 
-function grid(module: H5Module, instance: Group, fill: number): S102Grid {
+function grid(module: H5Module, instance: Group, fill: Fills): S102Grid {
   const a = (name: string) => number(attr(instance.attrs, name))
-  const columns = a('numPointsLongitudinal')
-  const rows = a('numPointsLatitudinal')
+  const count = (name: string) => {
+    const n = a(name)
+    if (!Number.isInteger(n) || n <= 0) {
+      throw new Error(`S-102 grid: ${name} is not a positive whole number`)
+    }
+    return n
+  }
+  const columns = count('numPointsLongitudinal')
+  const rows = count('numPointsLatitudinal')
   const values = instance.get('Group_001/values') as Dataset | null
   if (!values || values.metadata.total_size !== columns * rows) {
     throw new Error(`S-102 grid: expected ${String(columns * rows)} nodes`)
   }
   const { depth, uncertainty } = nodes(module, values)
   for (let i = 0; i < depth.length; i++) {
-    if (depth[i] === fill) depth[i] = NaN
-    if (uncertainty[i] === fill) uncertainty[i] = NaN
+    if (depth[i] === fill.depth) depth[i] = NaN
+    if (uncertainty[i] === fill.uncertainty) uncertainty[i] = NaN
   }
   return {
     bounds: [
@@ -132,20 +140,34 @@ function nodes(
   return { depth, uncertainty }
 }
 
-/** The depth's fill value from the feature information (Group_F), as text there. */
-function fillValue(file: InstanceType<typeof h5wasm.File>): number {
-  const info = (file.get(`Group_F/${COVERAGE}`) as Dataset | null)?.value
-  if (Array.isArray(info)) {
-    for (const row of info) {
-      if (Array.isArray(row) && row[0] === 'depth') {
-        const fill = Number(row[3])
-        if (Number.isFinite(fill)) {
-          return fill
-        }
-      }
-    }
+interface Fills {
+  depth: number
+  uncertainty: number
+}
+
+/**
+ * Each value's fill from the feature information (Group_F), given there as
+ * text. The product's default stands only where a file has no feature
+ * information; one that has it must give the depth's.
+ */
+function fillValues(file: InstanceType<typeof h5wasm.File>): Fills {
+  const dataset = file.get(`Group_F/${COVERAGE}`) as Dataset | null
+  if (!dataset) {
+    return { depth: DEFAULT_FILL, uncertainty: DEFAULT_FILL }
   }
-  return DEFAULT_FILL
+  const rows: unknown = dataset.value
+  const fill = (code: string): number | undefined => {
+    const row = Array.isArray(rows)
+      ? (rows as unknown[]).find((r) => Array.isArray(r) && r[0] === code)
+      : undefined
+    const value = Array.isArray(row) ? Number(row[3]) : NaN
+    return Number.isFinite(value) ? value : undefined
+  }
+  const depth = fill('depth')
+  if (depth === undefined) {
+    throw new Error(`S-102: Group_F/${COVERAGE} gives no fill value for depth`)
+  }
+  return { depth, uncertainty: fill('uncertainty') ?? DEFAULT_FILL }
 }
 
 // h5wasm types its attribute maps as complete; a dataset may leave any attribute out.

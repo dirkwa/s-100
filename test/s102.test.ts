@@ -2,9 +2,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import h5wasm from 'h5wasm'
 import { readS102 } from '../src/s102.ts'
 
-const SAMPLE = new Uint8Array(readFileSync(new URL('data/s102/sample.h5', import.meta.url)))
+const fixture = (name: string) =>
+  new Uint8Array(readFileSync(new URL(`data/s102/${name}`, import.meta.url)))
+const SAMPLE = fixture('sample.h5')
 
 test('reads the depth grid with its geometry, no data as NaN', async () => {
   const ds = await readS102(SAMPLE)
@@ -23,11 +26,23 @@ test('reads the depth grid with its geometry, no data as NaN', async () => {
   assert.equal(g.depth[11], 9)
 })
 
+test("takes each value's fill from the feature information", async () => {
+  const [g] = (await readS102(fixture('other-fill.h5'))).grids
+  assert.ok(Number.isNaN(g.depth[5]))
+  assert.ok(Number.isNaN(g.uncertainty[5]))
+  assert.equal(g.depth[4], 4)
+  assert.equal(g.uncertainty[4], 0.5)
+})
+
 test('reads one dataset after another', async () => {
   const [a, b] = await Promise.all([readS102(SAMPLE), readS102(SAMPLE)])
   assert.deepEqual(Array.from(a.grids[0].depth), Array.from(b.grids[0].depth))
 })
 
-test('refuses a file that is not S-102', async () => {
+test('refuses a file that is not S-102, and does not keep it', async () => {
+  const { FS } = await h5wasm.ready
+  const files = () => (FS.readdir('/') as string[]).length
+  const before = files()
   await assert.rejects(readS102(new Uint8Array([1, 2, 3])))
+  assert.equal(files(), before)
 })
