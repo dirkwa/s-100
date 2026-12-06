@@ -85,8 +85,8 @@ The catalogue and the data are not in this repository.
 `npm test` runs the tests; the update fixtures are GDAL's (MIT), see
 `test/data/gdal/README.md`.
 
-`tools/bench.mjs` runs the demo in Playwright, optionally CPU throttled:
-`node tools/bench.mjs <cell> <throttle> <tag>`.
+`tools/bench.ts` runs the demo in Playwright, optionally CPU throttled:
+`node tools/bench.ts <cell> <throttle> <tag>`.
 
 ## Licence
 
