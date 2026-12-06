@@ -12,12 +12,9 @@ export type Geom =
 function curveCoords(ds: S101Dataset, rrid: number): Coord[] {
   const c = ds.curves.get(rrid)
   if (!c) return []
+  // A curve's own coordinates already start and end on its boundary points (PTAS).
   const out: Coord[] = []
-  const begin = c.begin !== undefined ? ds.points.get(c.begin) : undefined
-  const end = c.end !== undefined ? ds.points.get(c.end) : undefined
-  if (begin) out.push([begin.x, begin.y])
   for (let i = 0; i < c.coords.length; i += 2) out.push([c.coords[i], c.coords[i + 1]])
-  if (end) out.push([end.x, end.y])
   return out
 }
 
