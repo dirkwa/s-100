@@ -186,26 +186,59 @@ function elements(xml: string, name: string): string[] {
 }
 
 function text(xml: string, name: string): string | undefined {
-  return xml.match(new RegExp(`<${P}${name}(?:\\s[^>]*)?>([^<]*)</${P}${name}>`))?.[1].trim()
+  const inner = xml.match(new RegExp(`<${P}${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${P}${name}>`))?.[1]
+  return inner === undefined ? undefined : xmlText(inner)
+}
+
+const ENTITIES: Partial<Record<string, string>> = {
+  lt: '<',
+  gt: '>',
+  amp: '&',
+  quot: '"',
+  apos: "'"
+}
+
+/** An element's character data: CDATA sections taken as they are, references decoded. */
+function xmlText(inner: string): string {
+  return inner
+    .split(/(<!\[CDATA\[[\s\S]*?\]\]>)/)
+    .map((part) =>
+      part.startsWith('<![CDATA[')
+        ? part.slice(9, -3)
+        : part.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (ref, name: string) =>
+            name.startsWith('#x') || name.startsWith('#X')
+              ? String.fromCodePoint(parseInt(name.slice(2), 16))
+              : name.startsWith('#')
+                ? String.fromCodePoint(Number(name.slice(1)))
+                : (ENTITIES[name] ?? ref)
+          )
+    )
+    .join('')
+    .trim()
 }
 
 /** Each bound attribute and its upper multiplicity, `null` for unbounded. */
 function bindings(xml: string, binding: string): Record<string, number | null> {
   const out: Record<string, number | null> = {}
   for (const b of elements(xml, binding)) {
-    const ref = b.match(new RegExp(`<${P}attribute\\s[^>]*ref="([^"]+)"`))?.[1]
+    const ref = b.match(new RegExp(`<${P}attribute\\s[^>]*ref=(["'])(.+?)\\1`))?.[2]
     if (!ref) continue
     const upper = b.match(new RegExp(`<${P}upper(\\s[^>]*)?(?:/>|>([^<]*)</${P}upper>)`))
     const attrs: string | undefined = upper?.[1]
-    const value: string | undefined = upper?.[2]
-    const infinite = !value?.trim() || /infinite="true"/.test(attrs ?? '')
+    const value = upper?.[2] === undefined ? undefined : xmlText(upper[2])
+    const infinite = !value || /infinite=["']true["']/.test(attrs ?? '')
     out[ref] = infinite ? null : Number(value)
   }
   return out
 }
 
 /** What the portrayal host needs of the feature catalogue. */
-export function featureCatalogue(xml: string): FeatureCatalogue {
+export function featureCatalogue(source: string): FeatureCatalogue {
+  // Commented-out definitions must not count; CDATA sections are kept whole.
+  const xml = source.replace(
+    /(<!\[CDATA\[[\s\S]*?\]\]>)|<!--[\s\S]*?-->/g,
+    (m, cdata?: string) => cdata ?? ''
+  )
   const fc: FeatureCatalogue = {
     simple: {},
     complex: {},
@@ -242,7 +275,7 @@ export function featureCatalogue(xml: string): FeatureCatalogue {
       for (let at: string | undefined = code; at && !seen.has(at); at = own[at]?.super) {
         seen.add(at)
         for (const [k, v] of Object.entries(own[at]?.bindings ?? {}))
-          if (!(k in merged)) merged[k] = v
+          if (!Object.hasOwn(merged, k)) merged[k] = v
       }
       fc[kind][code] = { bindings: merged }
     }

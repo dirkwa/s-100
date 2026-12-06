@@ -6,13 +6,15 @@ import { buildCatalogue, catalogueFiles, featureCatalogue } from '../src/catalog
 const entry = (tag: string, file: string, type: string) =>
   `<${tag}><fileName>${file}</fileName><fileType>${type}</fileType><fileFormat>X</fileFormat></${tag}>`
 
+const MORE_RULES = Array.from({ length: 10 }, (_, i) => `rule${i}.lua`)
+
 const PORTRAYAL = `<?xml version="1.0"?>
 <portrayalCatalogue>
   <colorProfiles>${entry('colorProfile', 'colorProfile.xml', 'ColorProfile')}</colorProfiles>
   <symbols>${entry('symbol', 'BOYCAN01.svg', 'Symbol')}${entry('styleSheet', 'day.css', 'StyleSheet')}</symbols>
   <lineStyles>${entry('lineStyle', 'DASH01.xml', 'LineStyle')}${entry('lineStyle', 'SOLID01.xml', 'LineStyle')}</lineStyles>
   <areaFills>${entry('areaFill', 'DIAMOND1.xml', 'AreaFill')}</areaFills>
-  <rules>${entry('ruleFile', 'main.lua', 'Rule')}${entry('ruleFile', '../escape.lua', 'Rule')}</rules>
+  <rules>${entry('ruleFile', 'main.lua', 'Rule')}${entry('ruleFile', '../escape.lua', 'Rule')}${MORE_RULES.map((f) => entry('ruleFile', f, 'Rule')).join('')}</rules>
   <context>
     <parameter id="SafetyContour"><type>Real</type><default>30.0</default></parameter>
     <parameter id="PlainBoundaries"><type>Boolean</type><default>false</default></parameter>
@@ -31,7 +33,8 @@ const FILES: Partial<Record<string, string>> = {
     <dash><start>0</start><length>3.6</length></dash><symbol reference="ARROW1"><position>4.5</position></symbol></lineStyle>`,
   'LineStyles/SOLID01.xml': `<compositeLineStyle><lineStyle><pen width="1.28"><color>BKAJ1</color></pen></lineStyle></compositeLineStyle>`,
   'AreaFills/DIAMOND1.xml': `<areaFill><symbol reference="DIAMOND1"/><v1><x>9</x><y>0</y></v1><v2><x>0</x><y>9</y></v2></areaFill>`,
-  'Rules/main.lua': 'return 1'
+  'Rules/main.lua': 'return 1',
+  ...Object.fromEntries(MORE_RULES.map((f) => [`Rules/${f}`, 'return 2']))
 }
 
 const FEATURES = `<S100FC:S100_FC_FeatureCatalogue xmlns:S100FC="fc" xmlns:S100Base="b">
@@ -73,7 +76,8 @@ test('lists the files of the types the portrayal uses, inside their folders', ()
       'LineStyles/DASH01.xml',
       'LineStyles/SOLID01.xml',
       'AreaFills/DIAMOND1.xml',
-      'Rules/main.lua'
+      'Rules/main.lua',
+      ...MORE_RULES.map((f) => `Rules/${f}`)
     ]
   )
 })
@@ -91,6 +95,18 @@ test('reduces the feature catalogue to codes, value types and multiplicities', (
     colour: 3,
     featureName: null
   })
+})
+
+test('reads the feature catalogue as XML, not as text that looks like it', () => {
+  const fc = featureCatalogue(`<FC>
+    <!-- <S100_FC_FeatureType><code>Buoy</code><superType>Nowhere</superType></S100_FC_FeatureType> -->
+    <S100_FC_FeatureType><code><![CDATA[Buoy]]></code>
+      <attributeBinding><multiplicity><upper>&#50;</upper></multiplicity><attribute ref='colour'/></attributeBinding>
+      <attributeBinding><multiplicity><upper>1</upper></multiplicity><attribute ref="constructor"/></attributeBinding>
+    </S100_FC_FeatureType>
+  </FC>`)
+  assert.deepEqual(Object.keys(fc.features), ['Buoy'])
+  assert.deepEqual(fc.features.Buoy.bindings, { colour: 2, constructor: 1 })
 })
 
 test('packs the catalogue from whatever reads its files', async () => {
@@ -111,8 +127,9 @@ test('packs the catalogue from whatever reads its files', async () => {
     hostLua: '-- host'
   })
   assert.ok(!read.some((p) => p.includes('..')))
-  assert.ok(mostOpen <= 8)
-  assert.deepEqual(Object.keys(cat.rules), ['main.lua'])
+  assert.equal(read.length, 1 + 6 + MORE_RULES.length)
+  assert.ok(mostOpen > 1 && mostOpen <= 8)
+  assert.deepEqual(Object.keys(cat.rules), ['main.lua', ...MORE_RULES])
   assert.deepEqual(cat.palettes, { Day: { CHBLK: '#070707' }, Night: { CHBLK: '#ff0010' } })
   assert.equal(cat.symbols.BOYCAN01, '<svg> <path d="M0 0"/> </svg>')
   assert.deepEqual(cat.lineStyles.DASH01, {
