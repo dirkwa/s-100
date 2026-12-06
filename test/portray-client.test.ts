@@ -32,3 +32,25 @@ test('fails what waits on a worker that crashed', async () => {
   const client = new PortrayalClient(worker as unknown as Worker)
   await assert.rejects(client.init({}, '', ''), /portrayal worker failed: boom/)
 })
+
+test('starts a worker from a URL made in another realm', () => {
+  const started: unknown[] = []
+  const realWorker = (globalThis as { Worker?: unknown }).Worker
+  ;(globalThis as { Worker?: unknown }).Worker = class extends FakeWorker {
+    constructor(url: unknown) {
+      super()
+      started.push(url)
+    }
+  }
+  try {
+    // Not an instance of this realm's URL, as one from an iframe would not be.
+    const foreignUrl = {
+      href: 'https://example.org/worker.js',
+      toString: () => 'https://example.org/worker.js'
+    }
+    new PortrayalClient(foreignUrl as unknown as URL)
+    assert.deepEqual(started, [foreignUrl])
+  } finally {
+    ;(globalThis as { Worker?: unknown }).Worker = realWorker
+  }
+})
