@@ -28,9 +28,12 @@ navigation.
   viewing groups, scale minimum.
 - `worker.ts`, `portray-client.ts` — parsing and portrayal in a web worker,
   and the page's side of it.
+- `s102.ts` — S-102 depth grids from HDF5 (h5wasm), read as raw bytes
+  since h5wasm's own reading makes an array per node.
 - `demo/` — a page that loads a cell, portrays it and shows timings.
-- `tools/` — the demo's catalogue (`build-assets.ts`) and the
-  Playwright benchmark (`bench.ts`).
+- `tools/` — the demo's catalogue (`build-assets.ts`), the
+  Playwright benchmark (`bench.ts`) and the made-up S-102 test file
+  (`s102-fixture.py`, h5py).
 
 ## Contracts
 

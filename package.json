@@ -48,6 +48,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
+    "h5wasm": "^0.10.3",
     "wasmoon": "^1.16.0"
   },
   "peerDependencies": {
