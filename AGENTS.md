@@ -47,7 +47,7 @@ navigation.
   and esbuild bundles the demo. Node does not strip types under
   `node_modules`, so the package ships `dist/` (`npm run build`, run by
   `prepack`), with the imports rewritten to `.js`.
-- **Every `src/` module is a public entry point** (`s-100/<module>`
+- **Every `src/` module is a public entry point** (`@dirkwa/s-100/<module>`
   through the `./*` export). Renaming or removing one breaks consumers.
 - **Chromium cannot throttle workers.** CPU-throttled timings in
   `tools/bench.mjs` only apply to the main thread.
@@ -74,7 +74,7 @@ navigation.
 - **Releases are release-please.** Releasable merges (`feat`, `fix`, `perf`,
   `revert`, `type!`, `build(deps)`) update a standing `chore: release X.Y.Z`
   PR; merging it tags, creates the GitHub Release and dispatches
-  `publish.yml`, which publishes `s-100` to npm through OIDC trusted
+  `publish.yml`, which publishes `@dirkwa/s-100` to npm through OIDC trusted
   publishing (no `NPM_TOKEN`). Never edit the version by hand; steer a bump
   with a `Release-As: X.Y.Z` footer. There is no `CHANGELOG.md`: the
   Releases page is the changelog.

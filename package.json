@@ -1,5 +1,5 @@
 {
-  "name": "s-100",
+  "name": "@dirkwa/s-100",
   "version": "0.0.0",
   "description": "S-100 reader and IHO portrayal for Signal K plotters and chart providers",
   "license": "Apache-2.0",
