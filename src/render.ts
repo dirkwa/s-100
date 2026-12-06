@@ -252,10 +252,13 @@ export class Stylist {
             ctx.moveTo(x, y);
             ctx.lineTo(x + Math.cos(a) * seg.length * k, y + Math.sin(a) * seg.length * k);
           } else {
+            const [ox, oy] = path.localCentres ? seg.centre : [0, 0];
+            const cx = x + ox * mm;
+            const cy = y - oy * mm;
             const a0 = screenAngle(seg.start);
             const a1 = a0 + (seg.extent * Math.PI) / 180;
-            ctx.moveTo(x + Math.cos(a0) * seg.radius * k, y + Math.sin(a0) * seg.radius * k);
-            ctx.arc(x, y, seg.radius * k, a0, a1, seg.extent < 0);
+            ctx.moveTo(cx + Math.cos(a0) * seg.radius * k, cy + Math.sin(a0) * seg.radius * k);
+            ctx.arc(cx, cy, seg.radius * k, a0, a1, seg.extent < 0);
           }
         }
         ctx.stroke();
