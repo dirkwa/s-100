@@ -1,7 +1,9 @@
 node_modules/
 data/
-demo/assets/
-demo/data/
+demo/assets
+demo/data
 demo/main.js
 demo/glue.wasm
 demo/ol.css
+data
+demo/worker.js

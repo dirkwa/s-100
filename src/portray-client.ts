@@ -1,0 +1,48 @@
+// Main-thread side of the portrayal worker: one request at a time, answered in order.
+import type { ContextParameter } from './portray.ts';
+import type { WorkerRequest, WorkerResponse } from './worker.ts';
+
+export class PortrayalClient {
+  private readonly worker: Worker;
+  private pending: { answer: (r: WorkerResponse) => void; fail: (e: Error) => void }[] = [];
+  private failed: Error | undefined;
+
+  constructor(workerUrl: string | URL) {
+    this.worker = new Worker(workerUrl, { type: 'module' });
+    this.worker.onmessage = (e: MessageEvent<WorkerResponse>) => this.pending.shift()?.answer(e.data);
+    // A worker that cannot load or crashes answers nothing, so everything waiting on it fails here.
+    this.worker.onerror = (e: ErrorEvent) => {
+      this.failed = new Error(`portrayal worker failed: ${e.message || 'could not load'}`);
+      for (const p of this.pending.splice(0)) p.fail(this.failed);
+    };
+  }
+
+  private send<T extends WorkerResponse['type']>(req: WorkerRequest, transfer: Transferable[] = []): Promise<Extract<WorkerResponse, { type: T }>> {
+    return new Promise((resolve, reject) => {
+      if (this.failed) return reject(this.failed);
+      const entry = {
+        answer: (r: WorkerResponse) => (r.type === 'error' ? reject(new Error(r.message)) : resolve(r as Extract<WorkerResponse, { type: T }>)),
+        fail: reject
+      };
+      this.pending.push(entry);
+      try {
+        this.worker.postMessage(req, transfer);
+      } catch (err) {
+        this.pending.splice(this.pending.indexOf(entry), 1);
+        reject(err as Error);
+      }
+    });
+  }
+
+  init(rules: Record<string, string>, hostLua: string, wasmUri: string) {
+    return this.send<'ready'>({ type: 'init', rules, hostLua, wasmUri });
+  }
+
+  load(bytes: Uint8Array, fcLua: string, params: ContextParameter[]) {
+    return this.send<'loaded'>({ type: 'load', bytes, fcLua, params }, [bytes.buffer]);
+  }
+
+  rerun(params: ContextParameter[]) {
+    return this.send<'portrayed'>({ type: 'rerun', params });
+  }
+}
