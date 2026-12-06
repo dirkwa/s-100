@@ -86,6 +86,9 @@ export const RCNM = { feature: 100, information: 150, point: 110, multipoint: 11
 
 const NULL_U32 = 0xffffffff;
 
+// S-101 reads both 0 and the null value as no scale bound.
+const noScale = (n: number) => (n === 0 || n === NULL_U32 ? undefined : n);
+
 /**
  * Reads a base cell (.000) and applies its update files (.001, .002, ...) in order. Updates after a
  * cancellation are not read. Throws on an update that does not fit the cell.
@@ -178,8 +181,8 @@ export function toDataset(cell: MergedCell): S101Dataset {
             rrnm: x.rrnm,
             rrid: x.rrid,
             ornt: x.ornt,
-            smin: x.smin === NULL_U32 ? undefined : x.smin,
-            smax: x.smax === NULL_U32 ? undefined : x.smax
+            smin: noScale(x.smin),
+            smax: noScale(x.smax)
           })),
           fasc: r.fasc.map((a) => ({ rrid: a.rrid, association: a.association, role: a.role })),
           masks: r.mask.map((m) => ({ rrnm: m.rrnm, rrid: m.rrid, mind: m.mind }))
