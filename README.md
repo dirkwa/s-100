@@ -11,6 +11,12 @@ Not for navigation.
 
 - `src/iso8211.ts`, `src/s101.ts`: ISO 8211 reader and the S-101 dataset
   (features, information types, attributes, spatial records).
+- `src/s101-records.ts`, `src/s101-update.ts`: update files (`.001`,
+  `.002`, ...) merged into their base cell as S-100 Part 10a describes:
+  records inserted, deleted or modified, down to single attributes,
+  associations and coordinates; a cancelled cell is left empty. An update
+  that does not fit the cell is rejected with an error. The demo loads the
+  updates it finds beside a cell.
 - `src/lua-data.ts`, `lua/host.lua`, `src/portray.ts`: runs the catalogue's
   Lua rules (S-100 Part 9a) in [wasmoon](https://github.com/ceifa/wasmoon)
   (Lua 5.4 in WebAssembly). The dataset is handed to Lua as tables, and
@@ -56,8 +62,7 @@ peer dependency, needed only by `render`, `geometry` and the worker client.
 
 ## Not yet
 
-Update files (`.001`),
-line style symbols, S-102/S-104/S-111 (HDF5) and the GML products.
+Line style symbols, S-102/S-104/S-111 (HDF5) and the GML products.
 
 ## Setup
 
@@ -73,6 +78,9 @@ The catalogue and the data are not in this repository.
    datasets; put `.000` cells in `demo/data/` and list them in
    `demo/index.html`.
 4. `npm run demo`, then open http://localhost:8765/.
+
+`npm test` runs the tests; the update fixtures are GDAL's (MIT), see
+`test/data/gdal/README.md`.
 
 `tools/bench.mjs` runs the demo in Playwright, optionally CPU throttled:
 `node tools/bench.mjs <cell> <throttle> <tag>`.

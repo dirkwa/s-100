@@ -27,8 +27,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # Tests arrive with the first test file; until then there is no script.
-      - run: npm run test --if-present
+      - run: npm test
       - run: npm run build
       - run: npm run demo:build
 

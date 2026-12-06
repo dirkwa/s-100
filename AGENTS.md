@@ -10,6 +10,10 @@ navigation.
 - `iso8211.ts` — ISO/IEC 8211 reader (S-100 Part 10a encoding).
 - `s101.ts` — an S-101 cell as plain records: features, information types,
   attributes, spatial records, with coordinates in degrees.
+- `s101-records.ts` — the records of one base or update file, with codes
+  already turned into names (each file has its own code tables).
+- `s101-update.ts` — applies update files (`.001`, …) to their base cell
+  (S-100 Part 10a record and field instructions) and checks their sequence.
 - `lua-data.ts` — the dataset and the feature catalogue as Lua table
   constructors, so the rules never call back into JS for data.
 - `portray.ts` — runs the catalogue's Lua rules (S-100 Part 9a) in wasmoon;

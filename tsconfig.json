@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "demo/main.ts", "tools/*.ts"]
+  "include": ["src", "demo/main.ts", "tools/*.ts", "test"]
 }

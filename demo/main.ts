@@ -94,10 +94,19 @@ async function loadCell(name: string) {
   (window as unknown as { __poc: { ready: boolean } }).__poc.ready = false;
   let t = performance.now();
   const bytes = new Uint8Array(await (await fetch(`data/${name}`)).arrayBuffer());
+  const updates: Uint8Array[] = [];
+  // Update files sit beside the cell as .001, .002, ...; the first one missing ends the list.
+  for (let n = 1; n < 1000; n++) {
+    const res = await fetch(`data/${name.replace(/\.000$/, '')}.${String(n).padStart(3, '0')}`);
+    if (res.status === 404) break;
+    if (!res.ok) throw new Error(`update ${n} of ${name}: HTTP ${res.status}`);
+    updates.push(new Uint8Array(await res.arrayBuffer()));
+  }
   log('cell fetch', performance.now() - t);
   t = performance.now();
-  const r = await portrayer.load(bytes, cat.fcLua, params());
+  const r = await portrayer.load(bytes, cat.fcLua, params(), updates);
   ds = r.ds;
+  console.info(`${name}: edition ${ds.edition}, ${ds.updates} update(s) applied${ds.cancelled ? ', cancelled' : ''}`);
   log('S-101 parse', r.ms.parse);
   log('to Lua', r.ms.toLua);
   log('Lua load', r.ms.luaLoad);
@@ -117,7 +126,7 @@ async function loadCell(name: string) {
     const [lon, lat, z] = hash.get('c')!.split(',').map(Number);
     map.getView().setCenter(fromLonLatArr([lon, lat]));
     map.getView().setZoom(z);
-  } else map.getView().fit(transformExtent([minx, miny, maxx, maxy], 'EPSG:4326', 'EPSG:3857'));
+  } else if (minx <= maxx) map.getView().fit(transformExtent([minx, miny, maxx, maxy], 'EPSG:4326', 'EPSG:3857'));
   await draw(r.instructions);
   log('total load', performance.now() - t0Load);
   (window as unknown as { __poc: { ready: boolean } }).__poc.ready = true;

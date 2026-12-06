@@ -5,7 +5,7 @@ import { Portrayer, type ContextParameter } from './portray.ts';
 
 export type WorkerRequest =
   | { type: 'init'; rules: Record<string, string>; hostLua: string; wasmUri: string }
-  | { type: 'load'; bytes: Uint8Array; fcLua: string; params: ContextParameter[] }
+  | { type: 'load'; bytes: Uint8Array; updates: Uint8Array[]; fcLua: string; params: ContextParameter[] }
   | { type: 'rerun'; params: ContextParameter[] };
 
 export type WorkerResponse =
@@ -25,7 +25,7 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
     case 'load': {
       if (!portrayer) throw new Error('init first');
       let t = performance.now();
-      const ds = readS101(req.bytes);
+      const ds = readS101(req.bytes, req.updates);
       const parse = performance.now() - t;
       t = performance.now();
       const lua = datasetToLua(ds);
