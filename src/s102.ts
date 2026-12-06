@@ -125,7 +125,17 @@ function nodes(
   const ptr = module._malloc(nbytes)
   let bytes: Uint8Array
   try {
-    module.get_dataset_data(values.file_id, values.path, null, null, null, BigInt(ptr))
+    const status = module.get_dataset_data(
+      values.file_id,
+      values.path,
+      null,
+      null,
+      null,
+      BigInt(ptr)
+    )
+    if (status < 0) {
+      throw new Error(`S-102 grid: values not read (HDF5 status ${status})`)
+    }
     bytes = module.HEAPU8.slice(ptr, ptr + nbytes)
   } finally {
     module._free(ptr)
