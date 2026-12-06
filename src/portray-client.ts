@@ -1,49 +1,71 @@
 // Main-thread side of the portrayal worker: one request at a time, answered in order.
-import type { ContextParameter } from './portray.ts';
-import type { WorkerRequest, WorkerResponse } from './worker.ts';
+import type { ContextParameter } from './portray.ts'
+import type { WorkerRequest, WorkerResponse } from './worker.ts'
 
 export class PortrayalClient {
-  private readonly worker: Worker;
-  private pending: { answer: (r: WorkerResponse) => void; fail: (e: Error) => void }[] = [];
-  private failed: Error | undefined;
+  private readonly worker: Worker
+  private pending: { answer: (r: WorkerResponse) => void; fail: (e: Error) => void }[] = []
+  private failed: Error | undefined
 
   constructor(workerUrl: string | URL) {
-    this.worker = new Worker(workerUrl, { type: 'module' });
-    this.worker.onmessage = (e: MessageEvent<WorkerResponse>) => this.pending.shift()?.answer(e.data);
+    this.worker = new Worker(workerUrl, { type: 'module' })
+    this.worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
+      this.pending.shift()?.answer(e.data)
+    }
     // A worker that cannot load or crashes answers nothing, so everything waiting on it fails here.
     this.worker.onerror = (e: ErrorEvent) => {
-      this.failed = new Error(`portrayal worker failed: ${e.message || 'could not load'}`);
-      for (const p of this.pending.splice(0)) p.fail(this.failed);
-    };
+      this.failed = new Error(`portrayal worker failed: ${e.message || 'could not load'}`)
+      for (const p of this.pending.splice(0)) p.fail(this.failed)
+    }
   }
 
-  private send<T extends WorkerResponse['type']>(req: WorkerRequest, transfer: Transferable[] = []): Promise<Extract<WorkerResponse, { type: T }>> {
+  private send<T extends WorkerResponse['type']>(
+    expect: T,
+    req: WorkerRequest,
+    transfer: Transferable[] = []
+  ): Promise<Extract<WorkerResponse, { type: T }>> {
     return new Promise((resolve, reject) => {
-      if (this.failed) return reject(this.failed);
-      const entry = {
-        answer: (r: WorkerResponse) => (r.type === 'error' ? reject(new Error(r.message)) : resolve(r as Extract<WorkerResponse, { type: T }>)),
-        fail: reject
-      };
-      this.pending.push(entry);
-      try {
-        this.worker.postMessage(req, transfer);
-      } catch (err) {
-        this.pending.splice(this.pending.indexOf(entry), 1);
-        reject(err as Error);
+      if (this.failed) {
+        reject(this.failed)
+        return
       }
-    });
+      const entry = {
+        answer: (r: WorkerResponse) => {
+          if (r.type === 'error') reject(new Error(r.message))
+          else if (isType(r, expect)) resolve(r)
+          else reject(new Error(`portrayal worker answered ${r.type}, expected ${expect}`))
+        },
+        fail: reject
+      }
+      this.pending.push(entry)
+      try {
+        this.worker.postMessage(req, transfer)
+      } catch (err) {
+        this.pending.splice(this.pending.indexOf(entry), 1)
+        reject(err instanceof Error ? err : new Error(String(err)))
+      }
+    })
   }
 
   init(rules: Record<string, string>, hostLua: string, wasmUri: string) {
-    return this.send<'ready'>({ type: 'init', rules, hostLua, wasmUri });
+    return this.send('ready', { type: 'init', rules, hostLua, wasmUri })
   }
 
   /** Loads a base cell and its update files, given in order (.001, .002, ...). */
   load(bytes: Uint8Array, fcLua: string, params: ContextParameter[], updates: Uint8Array[] = []) {
-    return this.send<'loaded'>({ type: 'load', bytes, updates, fcLua, params }, [...new Set([bytes.buffer, ...updates.map((u) => u.buffer)])]);
+    return this.send('loaded', { type: 'load', bytes, updates, fcLua, params }, [
+      ...new Set([bytes.buffer, ...updates.map((u) => u.buffer)])
+    ])
   }
 
   rerun(params: ContextParameter[]) {
-    return this.send<'portrayed'>({ type: 'rerun', params });
+    return this.send('portrayed', { type: 'rerun', params })
   }
+}
+
+function isType<T extends WorkerResponse['type']>(
+  r: WorkerResponse,
+  type: T
+): r is Extract<WorkerResponse, { type: T }> {
+  return r.type === type
 }
