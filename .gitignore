@@ -6,5 +6,6 @@ demo/main.js
 demo/glue.wasm
 demo/ol.css
 data
+!test/data/
 demo/worker.js
 dist/
