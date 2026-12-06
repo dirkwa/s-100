@@ -40,7 +40,7 @@ export class PortrayalClient {
 
   /** Loads a base cell and its update files, given in order (.001, .002, ...). */
   load(bytes: Uint8Array, fcLua: string, params: ContextParameter[], updates: Uint8Array[] = []) {
-    return this.send<'loaded'>({ type: 'load', bytes, updates, fcLua, params }, [bytes.buffer, ...updates.map((u) => u.buffer)]);
+    return this.send<'loaded'>({ type: 'load', bytes, updates, fcLua, params }, [...new Set([bytes.buffer, ...updates.map((u) => u.buffer)])]);
   }
 
   rerun(params: ContextParameter[]) {

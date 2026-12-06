@@ -98,7 +98,8 @@ async function loadCell(name: string) {
   // Update files sit beside the cell as .001, .002, ...; the first one missing ends the list.
   for (let n = 1; n < 1000; n++) {
     const res = await fetch(`data/${name.replace(/\.000$/, '')}.${String(n).padStart(3, '0')}`);
-    if (!res.ok) break;
+    if (res.status === 404) break;
+    if (!res.ok) throw new Error(`update ${n} of ${name}: HTTP ${res.status}`);
     updates.push(new Uint8Array(await res.arrayBuffer()));
   }
   log('cell fetch', performance.now() - t);
