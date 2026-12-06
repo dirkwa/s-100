@@ -1,0 +1,130 @@
+// Update files applied to their base cells. The fixtures and expected values come from GDAL's S-101
+// update tests (autotest/ogr/ogr_s101_update.py, MIT), see test/data/gdal/README.md.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readCell, readS101, RCNM } from '../src/s101.ts';
+import type { AttrTree } from '../src/s101-update.ts';
+
+const data = (name: string) => new Uint8Array(readFileSync(new URL(`./data/gdal/${name}`, import.meta.url)));
+const open = (name: string, updates = [`${name}.001`]) => readS101(data(`${name}.000`), updates.map(data));
+const cell = (name: string) => readCell(data(`${name}.000`), [data(`${name}.001`)]);
+
+const simplify = (trees: AttrTree[]): unknown[] =>
+  trees.map((t) => (t.children.length ? { [t.code]: simplify(t.children) } : { [t.code]: t.value }));
+
+test('points are inserted, deleted and moved', () => {
+  const ds = open('point_2d_update');
+  assert.equal(ds.edition, '10.1');
+  assert.equal(ds.updates, 1);
+  assert.deepEqual(
+    [...ds.points].map(([id, p]) => [id, p.x, p.y]),
+    [
+      [1, 2.5, 49.5],
+      [3, 3, 30],
+      [4, 4, 40],
+      [5, 5, 50]
+    ]
+  );
+});
+
+test('a 3-D point keeps its depth', () => {
+  const p = open('point_3d_update').points.get(1)!;
+  assert.deepEqual([p.x, p.y, p.z], [-2.5, -49.5, -15.5]);
+});
+
+test('multipoint coordinates follow the coordinate control', () => {
+  assert.deepEqual(open('multipoint_2d_update').multipoints.get(1)!.pts, [1, 11, NaN, 3, -49, NaN, -3, -48, NaN, 3, 48, NaN]);
+  assert.deepEqual(open('multipoint_3d_update').multipoints.get(10)!.pts, [-2.5, -49.5, -15.5, 3.5, 48.5, -15.5]);
+});
+
+test('a curve gets new coordinates and end points', () => {
+  const c = open('curve_update').curves.get(1)!;
+  assert.deepEqual(c.coords, [3, 50, 2.1, 49.1, 2, 49]);
+  assert.deepEqual([c.begin, c.end], [20, 10]);
+});
+
+test('composite curve components follow the component control', () => {
+  assert.deepEqual(open('compositecurve_update').composites.get(1)!.refs, [
+    { rrnm: RCNM.curve, rrid: 2, ornt: 1 },
+    { rrnm: RCNM.curve, rrid: 3, ornt: 1 }
+  ]);
+});
+
+test('a surface ring is replaced', () => {
+  const s = open('surface_update').surfaces.get(1)!;
+  assert.deepEqual(s.refs, [
+    { rrnm: RCNM.curve, rrid: 1, ornt: 2, usag: 1 },
+    { rrnm: RCNM.curve, rrid: 20, ornt: 1, usag: 2 }
+  ]);
+  assert.deepEqual(s.inas, [{ rrnm: RCNM.information, rrid: 1, association: 'SpatialAssociation', role: 'defines' }]);
+});
+
+test('feature spatial associations, masks and identifier are updated', () => {
+  const f = open('feature_spas_mask_update').features.get(12)!;
+  assert.deepEqual(
+    f.spas.map((s) => [s.rrnm, s.rrid, s.smin, s.smax]),
+    [
+      [RCNM.surface, 1, 1000, 2000],
+      [RCNM.surface, 1, 10000, 20000]
+    ]
+  );
+  assert.deepEqual(f.masks, [{ rrnm: RCNM.curve, rrid: 1, mind: 1 }]);
+  assert.deepEqual(cell('feature_spas_mask_update').records.get('100:12')!.foid, { agen: 54321, fidn: 12000, fids: 100 });
+});
+
+test('nested attributes and information associations are updated', () => {
+  const r = cell('information_type_update').records.get('150:1')!;
+  assert.equal(r.rver, 2);
+  assert.deepEqual(simplify(r.attr.flat()), [
+    { spatialAccuracy: [{ horizontalPositionUncertainty: [{ uncertaintyFixed: '3.5' }] }] },
+    {
+      lightSector: [
+        { sectorInformation: [{ language: 'EN' }, { text: 'my text' }] },
+        { sectorInformation: [{ language: 'GER' }, { text: 'mein Text' }] },
+        { sectorInformation: [{ language: 'FR' }, { text: 'mon texte' }] },
+        { colour: '1' },
+        { colour: '2' }
+      ]
+    }
+  ]);
+  assert.deepEqual(
+    r.inas.map((a) => [a.rrid, a.association, a.role, simplify(a.attrs)]),
+    [
+      [1, 'SpatialAssociation', 'defines', [{ text: 'assoc with 1 modified' }]],
+      [10, 'SpatialAssociation', 'defines', [{ text: 'assoc with 10 re-added' }]]
+    ]
+  );
+});
+
+test('feature attributes and the attributes of its associations are updated', () => {
+  const r = cell('feature_update_attr_inas_fasc').records.get('100:1')!;
+  assert.deepEqual(simplify(r.attr.flat()), [{ text: 'my text ATTR updated' }]);
+  assert.deepEqual(simplify(r.inas[0].attrs), [{ text: 'my text INAS updated' }]);
+  assert.deepEqual(
+    r.fasc.map((a) => [a.rrid, a.association, a.role, simplify(a.attrs)]),
+    [[1, 'StructureEquipment', 'defines', [{ text: 'my text FASC updated' }]]]
+  );
+});
+
+test('a cancelled cell has no records left', () => {
+  const ds = open('cancelled');
+  assert.equal(ds.cancelled, true);
+  assert.equal(ds.edition, '0');
+  assert.equal(ds.features.size + ds.points.size + ds.curves.size + ds.surfaces.size, 0);
+});
+
+test('without updates the base cell is read as it is', () => {
+  const ds = open('point_2d_update', []);
+  assert.equal(ds.updates, 0);
+  assert.equal(ds.edition, '10.0');
+  assert.deepEqual([...ds.points.keys()], [1, 2, 3]);
+});
+
+test('an update applied twice is rejected', () => {
+  assert.throws(() => open('point_2d_update', ['point_2d_update.001', 'point_2d_update.001']), /already exists|RVER/);
+});
+
+test('a base cell given as an update is rejected', () => {
+  assert.throws(() => open('point_2d_update', ['point_2d_update.000']), /not an update file/);
+});
