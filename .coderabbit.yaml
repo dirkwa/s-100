@@ -1,0 +1,49 @@
+language: en-US
+
+reviews:
+  profile: assertive
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    # The release PR only bumps the version; dependency bumps come from
+    # Dependabot and are checked by CI.
+    ignore_title_keywords:
+      - 'chore: release'
+      - 'build(deps):'
+      - 'build(deps-dev):'
+      - 'ci(deps):'
+    ignore_usernames:
+      - 'release-please[bot]'
+      - 'dependabot[bot]'
+      - 'github-actions[bot]'
+
+  path_filters:
+    - '!**/node_modules/**'
+    - '!**/package-lock.json'
+    - '!test/data/**'
+
+  # Comments here explain why, not what; docstrings on every function would
+  # be the echo comments AGENTS.md rules out.
+  pre_merge_checks:
+    docstrings:
+      mode: 'off'
+
+  high_level_summary_instructions: |
+    Write summaries in present tense. Describe what the code does, not
+    what it did. Skip filler like "This PR" and go straight to the change.
+
+  path_instructions:
+    - path: '**/*'
+      instructions: |
+        s100 reads IHO S-100 datasets and runs the IHO portrayal
+        catalogues on them. AGENTS.md lists its contracts; flag changes
+        that break them, in particular any IHO catalogue file, converted
+        catalogue output or chart cell added to the repository, and any
+        change to the catalogue's Lua rules.
+
+        One logical change per PR: the PR title becomes the release-notes
+        line, so flag a PR that would need two lines. Flag any version
+        change outside the release PR, any CHANGELOG.md (the Releases page
+        is the changelog), echo comments, and AI-attribution lines
+        ("Co-Authored-By: Claude", "Generated with ...").
