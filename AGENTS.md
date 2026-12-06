@@ -30,7 +30,7 @@ navigation.
   and the page's side of it.
 - `demo/` — a page that loads a cell, portrays it and shows timings.
 - `tools/` — the demo's catalogue (`build-assets.ts`) and the
-  Playwright benchmark (`bench.mjs`).
+  Playwright benchmark (`bench.ts`).
 
 ## Contracts
 
@@ -54,7 +54,7 @@ navigation.
 - **Every `src/` module is a public entry point** (`@dirkwa/s-100/<module>`
   through the `./*` export). Renaming or removing one breaks consumers.
 - **Chromium cannot throttle workers.** CPU-throttled timings in
-  `tools/bench.mjs` only apply to the main thread.
+  `tools/bench.ts` only apply to the main thread.
 - **Coordinates are stored as integers** scaled by the cell's CMFX/CMFY/CMFZ;
   divide only when building the dataset.
 

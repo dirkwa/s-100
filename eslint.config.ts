@@ -36,7 +36,6 @@ export default defineConfig(
       'data/**',
       'demo/**/*.js',
       'demo/assets/**',
-      'tools/*.mjs',
       'tools/*.py'
     ]
   }
