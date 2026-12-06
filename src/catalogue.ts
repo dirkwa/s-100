@@ -221,9 +221,10 @@ function xmlText(inner: string): string {
 function bindings(xml: string, binding: string): Record<string, number | null> {
   const out: Record<string, number | null> = {}
   for (const b of elements(xml, binding)) {
-    const ref = b.match(new RegExp(`<${P}attribute\\s[^>]*ref=(["'])(.+?)\\1`))?.[2]
+    const quoted = b.match(new RegExp(`<${P}attribute\\s[^>]*ref=(["'])(.+?)\\1`))?.[2]
+    const ref = quoted === undefined ? undefined : xmlText(quoted)
     if (!ref) continue
-    const upper = b.match(new RegExp(`<${P}upper(\\s[^>]*)?(?:/>|>([^<]*)</${P}upper>)`))
+    const upper = b.match(new RegExp(`<${P}upper(\\s[^>]*)?(?:/>|>([\\s\\S]*?)</${P}upper>)`))
     const attrs: string | undefined = upper?.[1]
     const value = upper?.[2] === undefined ? undefined : xmlText(upper[2])
     const infinite = !value || /infinite=["']true["']/.test(attrs ?? '')

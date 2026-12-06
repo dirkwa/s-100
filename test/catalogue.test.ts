@@ -103,10 +103,11 @@ test('reads the feature catalogue as XML, not as text that looks like it', () =>
     <S100_FC_FeatureType><code><![CDATA[Buoy]]></code>
       <attributeBinding><multiplicity><upper>&#50;</upper></multiplicity><attribute ref='colour'/></attributeBinding>
       <attributeBinding><multiplicity><upper>1</upper></multiplicity><attribute ref="constructor"/></attributeBinding>
+      <attributeBinding><multiplicity><upper><![CDATA[4]]></upper></multiplicity><attribute ref="col&#111;urPattern"/></attributeBinding>
     </S100_FC_FeatureType>
   </FC>`)
   assert.deepEqual(Object.keys(fc.features), ['Buoy'])
-  assert.deepEqual(fc.features.Buoy.bindings, { colour: 2, constructor: 1 })
+  assert.deepEqual(fc.features.Buoy.bindings, { colour: 2, constructor: 1, colourPattern: 4 })
 })
 
 test('packs the catalogue from whatever reads its files', async () => {
