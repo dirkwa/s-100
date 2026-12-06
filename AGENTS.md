@@ -56,6 +56,8 @@ navigation.
 
 ## Commands
 
+- `npm run format` — prettier + eslint --fix
+- `npm run ci-lint` — read-only lint + format check (what CI runs)
 - `npm run typecheck` — tsc over `src/`, `demo/main.ts`, `tools/` and `test/`
 - `npm test` — node's test runner over `test/*.test.ts`
 - `npm run build` — tsc → `dist/` (JavaScript and type declarations)

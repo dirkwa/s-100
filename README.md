@@ -34,13 +34,13 @@ Not for navigation.
 Two CHS sample cells near Québec, Chromium on a desktop, and with the CPU
 throttled 4x (roughly a Raspberry Pi 5):
 
-| | desktop | 4x throttled |
-|---|---|---|
-| 1,195 objects: parse, portray, draw | 0.7 s | 2.8 s |
-| 4,889 objects: parse, portray, draw | 1.3 s | 6.0 s |
-| safety contour changed, portrayed again | 0.07-0.34 s | 0.4-1.8 s |
-| dragging the map, slowest 5 % of frames (image layer) | 17 ms | 17 ms |
-| dragging the map, slowest 5 % of frames (vector layer) | 33 ms | 200 ms |
+|                                                        | desktop     | 4x throttled |
+| ------------------------------------------------------ | ----------- | ------------ |
+| 1,195 objects: parse, portray, draw                    | 0.7 s       | 2.8 s        |
+| 4,889 objects: parse, portray, draw                    | 1.3 s       | 6.0 s        |
+| safety contour changed, portrayed again                | 0.07-0.34 s | 0.4-1.8 s    |
+| dragging the map, slowest 5 % of frames (image layer)  | 17 ms       | 17 ms        |
+| dragging the map, slowest 5 % of frames (vector layer) | 33 ms       | 200 ms       |
 
 Parsing and portrayal run in a web worker (`src/worker.ts`,
 `src/portray-client.ts`), so the page stays responsive meanwhile.
