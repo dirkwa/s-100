@@ -1,0 +1,238 @@
+// The portrayal catalogue (S-100 Part 9) and the feature catalogue, packed into the one object the portrayal and the renderer read.
+import { catalogueToLua, type FeatureCatalogue } from './lua-data.ts'
+import type { AreaFillDef, Catalogue, LineStyleDef } from './render.ts'
+
+/** Where Part 9 keeps each file type, relative to `portrayal_catalogue.xml`. */
+const FOLDERS: Partial<Record<string, string>> = {
+  Rule: 'Rules',
+  Symbol: 'Symbols',
+  LineStyle: 'LineStyles',
+  AreaFill: 'AreaFills',
+  ColorProfile: 'ColorProfiles'
+}
+
+export const PORTRAYAL_CATALOGUE_FILE = 'portrayal_catalogue.xml'
+
+/** A file the portrayal catalogue lists: its type and its path relative to the catalogue. */
+export interface CatalogueFile {
+  type: string
+  path: string
+}
+
+/** The files `portrayal_catalogue.xml` lists that the portrayal uses. */
+export function catalogueFiles(portrayalCatalogueXml: string): CatalogueFile[] {
+  const files: CatalogueFile[] = []
+  for (const m of portrayalCatalogueXml.matchAll(
+    /<fileName>([^<]+)<\/fileName>\s*<fileType>([^<]+)<\/fileType>/g
+  )) {
+    const name = m[1].trim()
+    const type = m[2].trim()
+    const folder = FOLDERS[type]
+    // A name with a path in it could point anywhere the reader reaches.
+    if (folder === undefined || /[\\/]|^\.\.?$/.test(name)) continue
+    files.push({ type, path: `${folder}/${name}` })
+  }
+  return files
+}
+
+export interface CatalogueSources {
+  /** Reads a file of the portrayal catalogue by its path relative to `portrayal_catalogue.xml`. */
+  readPortrayal: (path: string) => Promise<string>
+  /** The feature catalogue (`S-101_FC.xml`). */
+  featureCatalogue: string
+  /** This package's `lua/host.lua`. */
+  hostLua: string
+}
+
+/** Reads every file the portrayal catalogue lists and packs it with the feature catalogue. */
+export async function buildCatalogue(sources: CatalogueSources): Promise<Catalogue> {
+  const pc = await sources.readPortrayal(PORTRAYAL_CATALOGUE_FILE)
+  const files = catalogueFiles(pc)
+  const texts = await Promise.all(files.map((f) => sources.readPortrayal(f.path)))
+
+  const rules: Record<string, string> = {}
+  const symbols: Record<string, string> = {}
+  const lineStyles: Record<string, LineStyleDef> = {}
+  const areaFills: Record<string, AreaFillDef> = {}
+  let palettes: Record<string, Record<string, string>> = {}
+  files.forEach((f, i) => {
+    const name = f.path.slice(f.path.indexOf('/') + 1)
+    const stem = name.replace(/\.[^.]+$/, '')
+    const text = texts[i]
+    switch (f.type) {
+      case 'Rule':
+        if (name.endsWith('.lua')) rules[name] = text
+        break
+      case 'Symbol':
+        if (name.endsWith('.svg')) symbols[stem] = compactSvg(text)
+        break
+      case 'LineStyle':
+        if (name.endsWith('.xml')) lineStyles[stem] = lineStyle(text)
+        break
+      case 'AreaFill': {
+        const def = name.endsWith('.xml') ? areaFill(text) : undefined
+        if (def) areaFills[stem] = def
+        break
+      }
+      case 'ColorProfile':
+        palettes = { ...palettes, ...colorProfile(text) }
+        break
+    }
+  })
+
+  return {
+    rules,
+    palettes,
+    symbols,
+    lineStyles,
+    areaFills,
+    context: contextParameters(pc),
+    fcLua: catalogueToLua(featureCatalogue(sources.featureCatalogue)),
+    hostLua: sources.hostLua
+  }
+}
+
+function compactSvg(svg: string): string {
+  return svg
+    .replace(/<\?xml[^>]*\?>/g, '')
+    .replace(/<metadata>[\s\S]*?<\/metadata>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function colorProfile(xml: string): Record<string, Record<string, string>> {
+  const palettes: Record<string, Record<string, string>> = {}
+  for (const m of xml.matchAll(/<palette name="([^"]+)"[^>]*>([\s\S]*?)<\/palette>/g)) {
+    const pal: Record<string, string> = {}
+    for (const it of m[2].matchAll(
+      /<item token="([^"]+)">[\s\S]*?<srgb>\s*<red>(\d+)<\/red>\s*<green>(\d+)<\/green>\s*<blue>(\d+)<\/blue>/g
+    )) {
+      pal[it[1]] =
+        '#' + [it[2], it[3], it[4]].map((v) => Number(v).toString(16).padStart(2, '0')).join('')
+    }
+    palettes[m[1]] = pal
+  }
+  return palettes
+}
+
+function tagNumber(xml: string, tag: string): number | undefined {
+  const m = xml.match(new RegExp(`<${tag}>([^<]+)</${tag}>`))
+  return m ? Number(m[1]) : undefined
+}
+
+function lineStyle(xml: string): LineStyleDef {
+  const pen = xml.match(/<pen width="([^"]+)">\s*<color>([^<]+)<\/color>/)
+  return {
+    // A composite style of solid lines has no interval; only dashes use it.
+    interval: tagNumber(xml, 'intervalLength') ?? 0,
+    width: pen ? Number(pen[1]) : 0.32,
+    color: pen ? pen[2] : 'CHBLK',
+    dashes: [...xml.matchAll(/<dash>\s*<start>([^<]+)<\/start>\s*<length>([^<]+)<\/length>/g)].map(
+      (d) => [Number(d[1]), Number(d[2])]
+    ),
+    symbols: [...xml.matchAll(/<symbol reference="([^"]+)">\s*<position>([^<]+)<\/position>/g)].map(
+      (d) => [d[1], Number(d[2])]
+    )
+  }
+}
+
+function areaFill(xml: string): AreaFillDef | undefined {
+  const sym = xml.match(/<symbol reference="([^"]+)"/)
+  const v1 = xml.match(/<v1>\s*<x>([^<]+)<\/x>\s*<y>([^<]+)<\/y>/)
+  const v2 = xml.match(/<v2>\s*<x>([^<]+)<\/x>\s*<y>([^<]+)<\/y>/)
+  if (!sym || !v1 || !v2) return undefined
+  return {
+    symbol: sym[1],
+    v1: [Number(v1[1]), Number(v1[2])],
+    v2: [Number(v2[1]), Number(v2[2])]
+  }
+}
+
+function contextParameters(pc: string): Catalogue['context'] {
+  return [...pc.matchAll(/<parameter id="([^"]+)"[^>]*>([\s\S]*?)<\/parameter>/g)].map((m) => ({
+    name: m[1],
+    type: m[2].match(/<type>([^<]+)<\/type>/)?.[1] ?? 'String',
+    value: m[2].match(/<default>([^<]*)<\/default>/)?.[1] ?? ''
+  }))
+}
+
+// The feature catalogue's elements carry an `S100FC:` or similar prefix, or none.
+const P = '(?:[\\w-]+:)?'
+
+function elements(xml: string, name: string): string[] {
+  return [
+    ...xml.matchAll(new RegExp(`<${P}${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${P}${name}>`, 'g'))
+  ].map((m) => m[1])
+}
+
+function text(xml: string, name: string): string | undefined {
+  return xml.match(new RegExp(`<${P}${name}(?:\\s[^>]*)?>([^<]*)</${P}${name}>`))?.[1].trim()
+}
+
+/** Each bound attribute and its upper multiplicity, `null` for unbounded. */
+function bindings(xml: string, binding: string): Record<string, number | null> {
+  const out: Record<string, number | null> = {}
+  for (const b of elements(xml, binding)) {
+    const ref = b.match(new RegExp(`<${P}attribute\\s[^>]*ref="([^"]+)"`))?.[1]
+    if (!ref) continue
+    const upper = b.match(new RegExp(`<${P}upper(\\s[^>]*)?(?:/>|>([^<]*)</${P}upper>)`))
+    const attrs: string | undefined = upper?.[1]
+    const value: string | undefined = upper?.[2]
+    const infinite = !value?.trim() || /infinite="true"/.test(attrs ?? '')
+    out[ref] = infinite ? null : Number(value)
+  }
+  return out
+}
+
+/** What the portrayal host needs of the feature catalogue. */
+export function featureCatalogue(xml: string): FeatureCatalogue {
+  const fc: FeatureCatalogue = {
+    simple: {},
+    complex: {},
+    features: {},
+    information: {},
+    roles: [],
+    informationAssociations: [],
+    featureAssociations: []
+  }
+  for (const a of elements(xml, 'S100_FC_SimpleAttribute')) {
+    const code = text(a, 'code')
+    if (code) fc.simple[code] = text(a, 'valueType') ?? ''
+  }
+  for (const a of elements(xml, 'S100_FC_ComplexAttribute')) {
+    const code = text(a, 'code')
+    if (code) fc.complex[code] = bindings(a, 'subAttributeBinding')
+  }
+  for (const [kind, element] of [
+    ['features', 'S100_FC_FeatureType'],
+    ['information', 'S100_FC_InformationType']
+  ] as const) {
+    const own: Partial<
+      Record<string, { bindings: Record<string, number | null>; super?: string }>
+    > = {}
+    for (const t of elements(xml, element)) {
+      const code = text(t, 'code')
+      if (code)
+        own[code] = { bindings: bindings(t, 'attributeBinding'), super: text(t, 'superType') }
+    }
+    // A type also has the attributes of its super types; its own binding wins.
+    for (const code of Object.keys(own)) {
+      const merged: Record<string, number | null> = {}
+      const seen = new Set<string>()
+      for (let at: string | undefined = code; at && !seen.has(at); at = own[at]?.super) {
+        seen.add(at)
+        for (const [k, v] of Object.entries(own[at]?.bindings ?? {}))
+          if (!(k in merged)) merged[k] = v
+      }
+      fc[kind][code] = { bindings: merged }
+    }
+  }
+  const codes = (element: string) =>
+    elements(xml, element)
+      .map((e) => text(e, 'code'))
+      .filter((c): c is string => c !== undefined)
+  fc.roles = codes('S100_FC_Role').sort()
+  fc.informationAssociations = codes('S100_FC_InformationAssociation')
+  fc.featureAssociations = codes('S100_FC_FeatureAssociation')
+  return fc
+}

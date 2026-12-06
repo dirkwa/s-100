@@ -21,6 +21,9 @@ Not for navigation.
   Lua rules (S-100 Part 9a) in [wasmoon](https://github.com/ceifa/wasmoon)
   (Lua 5.4 in WebAssembly). The dataset is handed to Lua as tables, and
   `host.lua` answers the catalogue's `Host*` calls from them.
+- `src/catalogue.ts`: packs a portrayal catalogue and the feature
+  catalogue into one object for the portrayal and the renderer, from
+  whatever reads their files (disk, HTTP), in Node or the browser.
 - `src/instructions.ts`, `src/geometry.ts`, `src/render.ts`: the drawing
   instructions as OpenLayers features and styles: SVG symbols coloured per
   palette (Day, Dusk, Night), line styles, area fills, text, viewing groups,
@@ -72,8 +75,7 @@ The catalogue and the data are not in this repository.
    [OpenS100](https://github.com/S-100ExpertTeam/OpenS100) (MPL-2.0); they
    are in `ProgramData/PC/S101_Portrayal` and `ProgramData/FC/S-101_FC.xml`.
    The licence of the IHO catalogues themselves is still to be confirmed.
-2. `S101_FC=<path to S-101_FC.xml> npm run fc` and
-   `S101_PC=<path to S101_Portrayal> npm run assets`.
+2. `S101_PC=<path to S101_Portrayal> S101_FC=<path to S-101_FC.xml> npm run assets`.
 3. Sample data: the Canadian Hydrographic Service's unencrypted S-100
    datasets; put `.000` cells in `demo/data/` and list them in
    `demo/index.html`.
