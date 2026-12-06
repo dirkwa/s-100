@@ -253,8 +253,11 @@ export class Stylist {
             ctx.lineTo(x + Math.cos(a) * seg.length * k, y + Math.sin(a) * seg.length * k);
           } else {
             const [ox, oy] = path.localCentres ? seg.centre : [0, 0];
-            const cx = x + ox * mm;
-            const cy = y - oy * mm;
+            // LocalCRS is screen-aligned, but this canvas turns with the view (clockwise by state.rotation).
+            const cos = Math.cos(state.rotation);
+            const sin = Math.sin(state.rotation);
+            const cx = x + (ox * cos - oy * sin) * mm;
+            const cy = y + (-ox * sin - oy * cos) * mm;
             const a0 = screenAngle(seg.start);
             const a1 = a0 + (seg.extent * Math.PI) / 180;
             ctx.moveTo(cx + Math.cos(a0) * seg.radius * k, cy + Math.sin(a0) * seg.radius * k);
