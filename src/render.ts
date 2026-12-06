@@ -6,7 +6,7 @@ import MultiPoint from 'ol/geom/MultiPoint.js';
 import LineString from 'ol/geom/LineString.js';
 import MultiLineString from 'ol/geom/MultiLineString.js';
 import Polygon from 'ol/geom/Polygon.js';
-import { fromLonLat } from 'ol/proj.js';
+import { fromLonLat, toLonLat } from 'ol/proj.js';
 import { Fill, Icon, Stroke, Style, Text } from 'ol/style.js';
 import { featureGeom, parseSpatialId, spatialGeom, type Geom } from './geometry.ts';
 import { parseInstructions, type AugmentedPath, type DrawItem } from './instructions.ts';
@@ -212,7 +212,11 @@ export class Stylist {
       zIndex: item.priority,
       renderer: (coords, state) => {
         const [x, y] = coords as number[];
-        const k = PX_PER_MM * state.pixelRatio;
+        const mm = PX_PER_MM * state.pixelRatio;
+        const geometry = state.geometry as Point;
+        const groundPerPixel = state.resolution * Math.cos((toLonLat(geometry.getCoordinates())[1] * Math.PI) / 180);
+        const metres = state.pixelRatio / groundPerPixel;
+        const k = path.geographic ? metres : mm;
         const ctx = state.context;
         ctx.save();
         ctx.strokeStyle = color;

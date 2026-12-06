@@ -28,10 +28,10 @@ export interface DrawItem {
   augmented?: AugmentedPath;
 }
 
-/** Angles are true bearings in degrees, lengths in millimetres on the screen. */
+/** Angles are true bearings in degrees; lengths are metres on the ground when `geographic`, else millimetres on the screen. */
 export type AugmentedPath =
-  | { type: 'ray'; bearing: number; length: number }
-  | { type: 'arc'; radius: number; start: number; extent: number };
+  | { type: 'ray'; bearing: number; length: number; geographic: boolean }
+  | { type: 'arc'; radius: number; start: number; extent: number; geographic: boolean };
 
 export function parseInstructions(src: string): DrawItem[] {
   const items: DrawItem[] = [];
@@ -96,13 +96,13 @@ export function parseInstructions(src: string): DrawItem[] {
         pendingArc = undefined;
         break;
       case 'AugmentedRay':
-        augmented = { type: 'ray', bearing: Number(args[1]), length: Number(args[3]) };
+        augmented = { type: 'ray', bearing: Number(args[1]), length: Number(args[3]), geographic: args[2] === 'GeographicCRS' };
         break;
       case 'ArcByRadius':
-        pendingArc = { type: 'arc', radius: Number(args[2]), start: args[3] ? Number(args[3]) : 0, extent: args[4] ? Number(args[4]) : 360 };
+        pendingArc = { type: 'arc', radius: Number(args[2]), start: args[3] ? Number(args[3]) : 0, extent: args[4] ? Number(args[4]) : 360, geographic: false };
         break;
       case 'AugmentedPath':
-        augmented = pendingArc;
+        augmented = pendingArc && { ...pendingArc, geographic: args[2] === 'GeographicCRS' };
         pendingArc = undefined;
         break;
       case 'LineStyle':
