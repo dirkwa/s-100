@@ -95,16 +95,23 @@ test('reduces the feature catalogue to codes, value types and multiplicities', (
 
 test('packs the catalogue from whatever reads its files', async () => {
   const read: string[] = []
+  let open = 0
+  let mostOpen = 0
   const cat = await buildCatalogue({
-    readPortrayal: (path) => {
+    readPortrayal: async (path) => {
       read.push(path)
+      mostOpen = Math.max(mostOpen, ++open)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      open--
       const file = FILES[path]
-      return file === undefined ? Promise.reject(new Error(path)) : Promise.resolve(file)
+      if (file === undefined) throw new Error(path)
+      return file
     },
     featureCatalogue: FEATURES,
     hostLua: '-- host'
   })
   assert.ok(!read.some((p) => p.includes('..')))
+  assert.ok(mostOpen <= 8)
   assert.deepEqual(Object.keys(cat.rules), ['main.lua'])
   assert.deepEqual(cat.palettes, { Day: { CHBLK: '#070707' }, Night: { CHBLK: '#ff0010' } })
   assert.equal(cat.symbols.BOYCAN01, '<svg> <path d="M0 0"/> </svg>')

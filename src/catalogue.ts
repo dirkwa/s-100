@@ -13,6 +13,9 @@ const FOLDERS: Partial<Record<string, string>> = {
 
 export const PORTRAYAL_CATALOGUE_FILE = 'portrayal_catalogue.xml'
 
+/** Files read at once: the S-101 catalogue lists about a thousand, often fetched over HTTP. */
+const PARALLEL_READS = 8
+
 /** A file the portrayal catalogue lists: its type and its path relative to the catalogue. */
 export interface CatalogueFile {
   type: string
@@ -48,7 +51,7 @@ export interface CatalogueSources {
 export async function buildCatalogue(sources: CatalogueSources): Promise<Catalogue> {
   const pc = await sources.readPortrayal(PORTRAYAL_CATALOGUE_FILE)
   const files = catalogueFiles(pc)
-  const texts = await Promise.all(files.map((f) => sources.readPortrayal(f.path)))
+  const texts = await mapLimited(files, PARALLEL_READS, (f) => sources.readPortrayal(f.path))
 
   const rules: Record<string, string> = {}
   const symbols: Record<string, string> = {}
@@ -90,6 +93,23 @@ export async function buildCatalogue(sources: CatalogueSources): Promise<Catalog
     fcLua: catalogueToLua(featureCatalogue(sources.featureCatalogue)),
     hostLua: sources.hostLua
   }
+}
+
+async function mapLimited<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const run = async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run))
+  return out
 }
 
 function compactSvg(svg: string): string {
