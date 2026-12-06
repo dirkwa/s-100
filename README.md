@@ -29,6 +29,10 @@ Not for navigation.
   palette (Day, Dusk, Night), line styles, area fills, text, viewing groups,
   scale minimum.
 - `src/worker.ts`, `src/portray-client.ts`: the same in a web worker.
+- `src/s102.ts`: S-102 bathymetric surfaces (HDF5) through
+  [h5wasm](https://github.com/usnistgov/h5wasm): each coverage's depth and
+  uncertainty grid with its origin and spacing, no data as NaN. A million
+  nodes take about 150 ms in Node.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 
@@ -66,7 +70,7 @@ peer dependency, needed only by `render`, `geometry` and the worker client.
 
 ## Not yet
 
-Line style symbols, S-102/S-104/S-111 (HDF5) and the GML products.
+Line style symbols, S-104/S-111 (HDF5) and the GML products.
 
 ## Setup
 

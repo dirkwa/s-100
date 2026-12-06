@@ -1,0 +1,55 @@
+"""Writes test/data/s102/sample.h5: a made-up S-102 3.0 dataset, 4 x 3 nodes.
+
+python3 tools/s102-fixture.py (needs h5py and numpy)
+"""
+
+import h5py
+import numpy as np
+
+FILL = 1000000.0
+NODE = np.dtype([("depth", "<f4"), ("uncertainty", "<f4")])
+
+
+def strings(values):
+    return np.array(values, dtype=h5py.string_dtype())
+
+
+with h5py.File("test/data/s102/sample.h5", "w") as f:
+    f.attrs["productSpecification"] = "INT.IHO.S-102.3.0.0"
+    f.attrs["issueDate"] = "20260101"
+    f.attrs["horizontalCRS"] = np.int32(4326)
+    f.attrs["verticalDatum"] = np.int8(12)
+    f.attrs["westBoundLongitude"] = np.float32(10.0)
+    f.attrs["eastBoundLongitude"] = np.float32(10.003)
+    f.attrs["southBoundLatitude"] = np.float32(50.0)
+    f.attrs["northBoundLatitude"] = np.float32(50.002)
+
+    group_f = f.create_group("Group_F")
+    info = np.dtype([(n, h5py.string_dtype()) for n in (
+        "code", "name", "uom.name", "fillValue", "datatype", "lower", "upper", "closure")])
+    group_f.create_dataset("BathymetryCoverage", data=np.array([
+        ("depth", "Depth", "metres", str(int(FILL)), "H5T_FLOAT", "-12000", "12000", "closedInterval"),
+        ("uncertainty", "Uncertainty", "metres", str(int(FILL)), "H5T_FLOAT", "0", "12000", "geSemiInterval"),
+    ], dtype=info))
+
+    coverage = f.create_group("BathymetryCoverage")
+    coverage.attrs["numInstances"] = np.uint8(1)
+    instance = coverage.create_group("BathymetryCoverage.01")
+    instance.attrs["gridOriginLongitude"] = 10.0
+    instance.attrs["gridOriginLatitude"] = 50.0
+    instance.attrs["gridSpacingLongitudinal"] = 0.001
+    instance.attrs["gridSpacingLatitudinal"] = 0.001
+    instance.attrs["numPointsLongitudinal"] = np.uint32(4)
+    instance.attrs["numPointsLatitudinal"] = np.uint32(3)
+    instance.attrs["westBoundLongitude"] = np.float32(10.0)
+    instance.attrs["eastBoundLongitude"] = np.float32(10.003)
+    instance.attrs["southBoundLatitude"] = np.float32(50.0)
+    instance.attrs["northBoundLatitude"] = np.float32(50.002)
+    instance.attrs["numGRP"] = np.uint8(1)
+
+    # Rows run north from the origin, columns east; one node has no data.
+    depth = np.array([[1.5, 2.0, 2.5, 3.0], [4.0, FILL, 5.0, 5.5], [6.0, 7.0, 8.0, 9.0]], "<f4")
+    values = np.zeros((3, 4), NODE)
+    values["depth"] = depth
+    values["uncertainty"] = np.where(depth == FILL, FILL, 0.5)
+    instance.create_group("Group_001").create_dataset("values", data=values)
