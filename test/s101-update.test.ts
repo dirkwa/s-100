@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readCell, readS101, RCNM } from '../src/s101.ts';
-import type { AttrTree } from '../src/s101-update.ts';
+import { readRecords } from '../src/s101-records.ts';
+import { applyUpdate, baseCell, type AttrTree } from '../src/s101-update.ts';
 
 const data = (name: string) => new Uint8Array(readFileSync(new URL(`./data/gdal/${name}`, import.meta.url)));
 const open = (name: string, updates = [`${name}.001`]) => readS101(data(`${name}.000`), updates.map(data));
@@ -122,9 +123,42 @@ test('without updates the base cell is read as it is', () => {
 });
 
 test('an update applied twice is rejected', () => {
-  assert.throws(() => open('point_2d_update', ['point_2d_update.001', 'point_2d_update.001']), /already exists|RVER/);
+  assert.throws(() => open('point_2d_update', ['point_2d_update.001', 'point_2d_update.001']), /does not follow/);
 });
 
 test('a base cell given as an update is rejected', () => {
   assert.throws(() => open('point_2d_update', ['point_2d_update.000']), /not an update file/);
+});
+
+const records = (name: string) => readRecords(data(name));
+
+test('an update file given as the base cell is rejected', () => {
+  assert.throws(() => readS101(data('cancelled.001')), /not a base cell/);
+});
+
+test('an update for another cell is rejected', () => {
+  const u = records('point_2d_update.001');
+  u.info.name = 'other cell.001';
+  assert.throws(() => applyUpdate(baseCell(records('point_2d_update.000')), u), /another cell/);
+});
+
+test('an update that skips one is rejected', () => {
+  const u = records('point_2d_update.001');
+  u.info.edition = '10.2';
+  assert.throws(() => applyUpdate(baseCell(records('point_2d_update.000')), u), /does not follow/);
+});
+
+test('a curve component that does not exist is rejected', () => {
+  const u = records('compositecurve_update.001');
+  const cc = u.records.findLast((r) => r.tag === 'CCID' && r.cuco.length)!;
+  cc.cuco[0].rrid = 99;
+  assert.throws(() => applyUpdate(baseCell(records('compositecurve_update.000')), u), /missing record 120:99/);
+});
+
+test('a coordinate update with no entries is rejected', () => {
+  const u = records('multipoint_2d_update.001');
+  const mp = u.records.find((r) => r.coordControl)!;
+  mp.coordControl = { ...mp.coordControl!, count: 0 };
+  mp.coords = undefined;
+  assert.throws(() => applyUpdate(baseCell(records('multipoint_2d_update.000')), u), /count 0/);
 });

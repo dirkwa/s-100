@@ -113,14 +113,36 @@ function toRec(r: RawRecord): Rec {
 }
 
 export function baseCell(file: RecordFile): MergedCell {
+  if (file.info.profile !== 1) throw new UpdateError(`${file.info.name}: not a base cell (PROF ${file.info.profile})`);
   const records = new Map<string, Rec>();
   for (const r of file.records) records.set(key(r.rcnm, r.rcid), toRec(r));
   return { info: file.info, records, cancelled: false, updates: 0 };
 }
 
+const stem = (name: string) => name.replace(/\.\d{3}$/, '');
+
+/** DSED is "edition.update", e.g. "10.0" for a new edition and "10.1" for its first update. */
+function editionUpdate(dsed: string): [number, number] | undefined {
+  const m = /^(\d+)\.(\d+)$/.exec(dsed);
+  return m ? [Number(m[1]), Number(m[2])] : undefined;
+}
+
+function checkSequence(cell: MergedCell, info: DatasetInfo) {
+  const name = info.name;
+  if (info.profile !== 2) throw new UpdateError(`${name}: not an update file (PROF ${info.profile})`);
+  if (stem(name) !== stem(cell.info.name)) throw new UpdateError(`${name}: update for another cell than ${cell.info.name}`);
+  if (info.edition === '0') return;
+  const current = editionUpdate(cell.info.edition);
+  const next = editionUpdate(info.edition);
+  if (!next) throw new UpdateError(`${name}: edition "${info.edition}" is not edition.update`);
+  if (current && (next[0] !== current[0] || next[1] !== current[1] + 1)) {
+    throw new UpdateError(`${name}: update ${info.edition} does not follow ${cell.info.edition}`);
+  }
+}
+
 /** Applies one update file. Throws if the update does not fit the cell, as an ECDIS rejects such an update. */
 export function applyUpdate(cell: MergedCell, file: RecordFile) {
-  if (file.info.profile !== 2) throw new UpdateError(`${file.info.name}: not an update file (PROF ${file.info.profile})`);
+  checkSequence(cell, file.info);
   cell.updates++;
   cell.info = { ...cell.info, edition: file.info.edition };
   if (file.info.edition === '0') {
@@ -128,19 +150,48 @@ export function applyUpdate(cell: MergedCell, file: RecordFile) {
     cell.records.clear();
     return;
   }
+  const changed = new Set<string>();
+  const deleted = new Set<string>();
   for (const u of file.records) {
     const k = key(u.rcnm, u.rcid);
     const target = cell.records.get(k);
     if (u.ruin === INSERT) {
       if (target) fail(u, 'inserted record already exists');
       cell.records.set(k, toRec(u));
+      changed.add(k);
       continue;
     }
     if (u.ruin !== DELETE && u.ruin !== MODIFY) fail(u, `invalid RUIN ${u.ruin}`);
     if (!target) fail(u, 'record to update not found');
     if (u.rver !== target.rver + 1) fail(u, `RVER ${u.rver}, expected ${target.rver + 1}`);
-    if (u.ruin === DELETE) cell.records.delete(k);
-    else modify(target, u);
+    if (u.ruin === DELETE) {
+      cell.records.delete(k);
+      changed.delete(k);
+      deleted.add(k);
+    } else {
+      modify(target, u);
+      changed.add(k);
+    }
+  }
+  checkReferences(cell, changed, deleted);
+}
+
+function refsOf(r: Rec): { rrnm: number; rrid: number }[] {
+  return [...r.inas, ...r.fasc, ...r.spas, ...r.mask, ...r.cuco, ...r.rias, ...(r.ptas ?? [])];
+}
+
+/**
+ * Every reference a changed record makes, and every reference to a deleted record, must resolve once the
+ * whole file is applied: a record may name one the same file inserts further on.
+ */
+function checkReferences(cell: MergedCell, changed: Set<string>, deleted: Set<string>) {
+  for (const k of changed) {
+    const r = cell.records.get(k)!;
+    for (const ref of refsOf(r)) if (!cell.records.has(key(ref.rrnm, ref.rrid))) fail(r, `references missing record ${ref.rrnm}:${ref.rrid}`);
+  }
+  if (!deleted.size) return;
+  for (const r of cell.records.values()) {
+    for (const ref of refsOf(r)) if (deleted.has(key(ref.rrnm, ref.rrid))) fail(r, `still references deleted record ${ref.rrnm}:${ref.rrid}`);
   }
 }
 
@@ -231,6 +282,8 @@ function splice<T>(target: T[], update: T[], ctl: Control, width: number, rec: R
   const n = target.length / width;
   const max = n + (ctl.instruction === INSERT ? 1 : 0);
   if (ctl.index < 1 || ctl.index > max) fail(rec, `${what} index ${ctl.index} outside 1..${max}`);
+  if (ctl.count < 1) fail(rec, `${what} count ${ctl.count}`);
+  if (ctl.instruction === DELETE && update.length) fail(rec, `${what} deletion carries ${update.length / width} entries`);
   if (ctl.instruction !== DELETE && ctl.count !== update.length / width) {
     fail(rec, `${what} count ${ctl.count} but ${update.length / width} given`);
   }

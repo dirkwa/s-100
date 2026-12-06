@@ -182,7 +182,12 @@ export function readRecords(bytes: Uint8Array): RecordFile {
       }
       continue;
     }
-    if (!RECORD_TAGS.has(first.tag)) continue;
+    if (!RECORD_TAGS.has(first.tag)) {
+      // A base cell may carry records this reader has no use for, such as the CRS record; an update may
+      // not, since skipping one of its records would apply the update in part.
+      if (info.profile === 2) throw new Error(`${info.name}: unexpected ${first.tag} record in an update file`);
+      continue;
+    }
 
     const h = first.head;
     const record: RawRecord = {
