@@ -126,7 +126,7 @@ async function loadCell(name: string) {
     const [lon, lat, z] = hash.get('c')!.split(',').map(Number);
     map.getView().setCenter(fromLonLatArr([lon, lat]));
     map.getView().setZoom(z);
-  } else map.getView().fit(transformExtent([minx, miny, maxx, maxy], 'EPSG:4326', 'EPSG:3857'));
+  } else if (minx <= maxx) map.getView().fit(transformExtent([minx, miny, maxx, maxy], 'EPSG:4326', 'EPSG:3857'));
   await draw(r.instructions);
   log('total load', performance.now() - t0Load);
   (window as unknown as { __poc: { ready: boolean } }).__poc.ready = true;
