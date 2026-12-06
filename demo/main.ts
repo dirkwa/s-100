@@ -35,7 +35,7 @@ let showInfo = false;
 let ignoreScaleMin = false;
 
 const source = new VectorSource<Feature>();
-// The view's latitude changes little within one cell, so the scale is worked out once per resolution.
+// The scale is worked out once per render and view position, not per feature.
 let scaleRes = 0;
 let scale = 0;
 const style = (f: FeatureLike, res: number) => {
@@ -55,6 +55,7 @@ const imageMode = new URLSearchParams(location.hash.slice(1)).get('layer') !== '
 const layer = imageMode ? new VectorImageLayer({ source, style, imageRatio: 2, renderBuffer: AUGMENTED_RENDER_BUFFER })
   : new VectorLayer({ source, style, renderBuffer: AUGMENTED_RENDER_BUFFER, updateWhileInteracting: false });
 const map = new Map({ target: 'map', layers: [layer], view: new View({ center: [0, 0], zoom: 2 }) });
+map.getView().on('change:center', () => (scaleRes = 0));
 stylist.onPatternReady = () => layer.changed();
 
 let ds: S101Dataset | undefined;
