@@ -187,3 +187,37 @@ test('an association update changes the link with its association and role', () 
     ]
   );
 });
+
+test('a rejected update leaves the cell as it was, so the corrected update still applies', () => {
+  const cell = baseCell(records('point_2d_update.000'));
+  const before = structuredClone([...cell.records]);
+  const bad = records('point_2d_update.001');
+  bad.records.findLast((r) => r.ruin === 3)!.rver = 99;
+  assert.throws(() => applyUpdate(cell, bad), /RVER 99/);
+  assert.equal(cell.info.edition, '10.0');
+  assert.equal(cell.updates, 0);
+  assert.deepEqual([...cell.records], before);
+  applyUpdate(cell, records('point_2d_update.001'));
+  assert.equal(cell.info.edition, '10.1');
+});
+
+test('an update after a cancellation is rejected', () => {
+  const cell = baseCell(records('cancelled.000'));
+  applyUpdate(cell, records('cancelled.001'));
+  const next = records('point_2d_update.001');
+  next.info.name = cell.info.name.replace(/000$/, '002');
+  assert.throws(() => applyUpdate(cell, next), /is cancelled/);
+});
+
+test('an association deletion must name the link with its association and role', () => {
+  const u = records('feature_update_attr_inas_fasc.001');
+  const f = u.records.find((r) => r.tag === 'FRID' && r.fasc.length)!;
+  f.fasc[0] = { ...f.fasc[0], instruction: 2, role: 'other', attrs: [] };
+  assert.throws(() => applyUpdate(baseCell(records('feature_update_attr_inas_fasc.000')), u), /association with .* not found/);
+});
+
+test('reading a cell leaves the parsed records as they were', () => {
+  const file = records('information_type_update.000');
+  baseCell(file);
+  assert.doesNotThrow(() => baseCell(file));
+});

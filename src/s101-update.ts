@@ -105,13 +105,12 @@ function attrTrees(r: RawRecord): AttrTree[] {
 }
 
 function toRec(r: RawRecord): Rec {
-  // Reuses the parsed record, which nothing else holds, rather than copying every coordinate list.
-  const rec = r as unknown as Rec;
-  rec.attr = attrTrees(r);
-  rec.inas = r.inas.map((a) => toAssoc(a, r));
-  rec.fasc = r.fasc.map((a) => toAssoc(a, r));
-  return rec;
+  // Shares the coordinate lists with the parsed record rather than copying them.
+  return { ...r, attr: attrTrees(r), inas: r.inas.map((a) => toAssoc(a, r)), fasc: r.fasc.map((a) => toAssoc(a, r)) };
 }
+
+/** A copy an update can edit: attribute trees change in place, every other list is replaced. */
+const editable = (r: Rec): Rec => ({ ...r, attr: structuredClone(r.attr), inas: structuredClone(r.inas), fasc: structuredClone(r.fasc) });
 
 export function baseCell(file: RecordFile): MergedCell {
   if (file.info.profile !== 1) throw new UpdateError(`${file.info.name}: not a base cell (PROF ${file.info.profile})`);
@@ -141,24 +140,30 @@ function checkSequence(cell: MergedCell, info: DatasetInfo) {
   }
 }
 
-/** Applies one update file. Throws if the update does not fit the cell, as an ECDIS rejects such an update. */
+/**
+ * Applies one update file. Throws if the update does not fit the cell, as an ECDIS rejects such an update,
+ * and leaves the cell as it was.
+ */
 export function applyUpdate(cell: MergedCell, file: RecordFile) {
+  if (cell.cancelled) throw new UpdateError(`${file.info.name}: ${cell.info.name} is cancelled`);
   checkSequence(cell, file.info);
+  const records = file.info.edition === '0' ? new Map<string, Rec>() : applyRecords(cell.records, file);
+  cell.records = records;
+  cell.cancelled = file.info.edition === '0';
   cell.updates++;
   cell.info = { ...cell.info, edition: file.info.edition };
-  if (file.info.edition === '0') {
-    cell.cancelled = true;
-    cell.records.clear();
-    return;
-  }
+}
+
+function applyRecords(current: Map<string, Rec>, file: RecordFile): Map<string, Rec> {
+  const records = new Map(current);
   const changed = new Set<string>();
   const deleted = new Set<string>();
   for (const u of file.records) {
     const k = key(u.rcnm, u.rcid);
-    const target = cell.records.get(k);
+    const target = records.get(k);
     if (u.ruin === INSERT) {
       if (target) fail(u, 'inserted record already exists');
-      cell.records.set(k, toRec(u));
+      records.set(k, toRec(u));
       changed.add(k);
       continue;
     }
@@ -166,15 +171,18 @@ export function applyUpdate(cell: MergedCell, file: RecordFile) {
     if (!target) fail(u, 'record to update not found');
     if (u.rver !== target.rver + 1) fail(u, `RVER ${u.rver}, expected ${target.rver + 1}`);
     if (u.ruin === DELETE) {
-      cell.records.delete(k);
+      records.delete(k);
       changed.delete(k);
       deleted.add(k);
     } else {
-      modify(target, u);
+      const copy = editable(target);
+      modify(copy, u);
+      records.set(k, copy);
       changed.add(k);
     }
   }
-  checkReferences(cell, changed, deleted);
+  checkReferences(records, changed, deleted);
+  return records;
 }
 
 function refsOf(r: Rec): { rrnm: number; rrid: number }[] {
@@ -185,13 +193,13 @@ function refsOf(r: Rec): { rrnm: number; rrid: number }[] {
  * Every reference a changed record makes, and every reference to a deleted record, must resolve once the
  * whole file is applied: a record may name one the same file inserts further on.
  */
-function checkReferences(cell: MergedCell, changed: Set<string>, deleted: Set<string>) {
+function checkReferences(records: Map<string, Rec>, changed: Set<string>, deleted: Set<string>) {
   for (const k of changed) {
-    const r = cell.records.get(k)!;
-    for (const ref of refsOf(r)) if (!cell.records.has(key(ref.rrnm, ref.rrid))) fail(r, `references missing record ${ref.rrnm}:${ref.rrid}`);
+    const r = records.get(k)!;
+    for (const ref of refsOf(r)) if (!records.has(key(ref.rrnm, ref.rrid))) fail(r, `references missing record ${ref.rrnm}:${ref.rrid}`);
   }
   if (!deleted.size) return;
-  for (const r of cell.records.values()) {
+  for (const r of records.values()) {
     for (const ref of refsOf(r)) if (deleted.has(key(ref.rrnm, ref.rrid))) fail(r, `still references deleted record ${ref.rrnm}:${ref.rrid}`);
   }
 }
@@ -244,11 +252,11 @@ function updateAssocs(target: Assoc[], updates: AssocRow[], rec: RawRecord): Ass
       out.push(toAssoc(a, rec));
       continue;
     }
-    // A link is named by its target, association and role; a modification that changes the
-    // association or role can only name it by its target.
+    // A link is named by its target, association and role; only a modification that changes the
+    // association or role names it by its target alone.
     const sameTarget = (t: Assoc) => t.rrnm === a.rrnm && t.rrid === a.rrid;
     let pos = out.findIndex((t) => sameTarget(t) && t.association === a.association && t.role === a.role);
-    if (pos < 0) pos = out.findIndex(sameTarget);
+    if (pos < 0 && a.instruction === MODIFY) pos = out.findIndex(sameTarget);
     if (pos < 0) fail(rec, `association with ${a.rrnm}:${a.rrid} not found`);
     if (a.instruction === DELETE) out.splice(pos, 1);
     else if (a.instruction === MODIFY) {
