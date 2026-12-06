@@ -29,6 +29,7 @@ jobs:
       - run: npm run typecheck
       # Tests arrive with the first test file; until then there is no script.
       - run: npm run test --if-present
+      - run: npm run build
       - run: npm run demo:build
 
   # Workflow expressions are only checked when a job runs, and the release

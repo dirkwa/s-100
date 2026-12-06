@@ -1,4 +1,4 @@
-# s100
+# s-100
 
 S-100 charts for Signal K: a reader for IHO S-100 datasets and the IHO
 portrayal that draws them, for chart provider plugins and chart plotters.
@@ -42,6 +42,17 @@ Chromium cannot throttle workers, so the throttled load times above were
 measured with everything on the main thread. The demo draws with a vector
 image layer: the chart is drawn once and the picture moves while panning;
 `#layer=vector` switches to the plain vector layer.
+
+## Use
+
+```sh
+npm install s-100
+```
+
+Each module is its own entry point, `s-100/<module>` (`s-100/s101`,
+`s-100/portray`, `s-100/render`, …), built to JavaScript with type
+declarations; `s-100/lua/host.lua` is the portrayal host. OpenLayers is a
+peer dependency, needed only by `render`, `geometry` and the worker client.
 
 ## Not yet
 

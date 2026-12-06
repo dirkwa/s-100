@@ -36,7 +36,7 @@ reviews:
   path_instructions:
     - path: '**/*'
       instructions: |
-        s100 reads IHO S-100 datasets and runs the IHO portrayal
+        s-100 reads IHO S-100 datasets and runs the IHO portrayal
         catalogues on them. AGENTS.md lists its contracts; flag changes
         that break them, in particular any IHO catalogue file, converted
         catalogue output or chart cell added to the repository, and any

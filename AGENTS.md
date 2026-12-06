@@ -1,4 +1,4 @@
-# s100
+# s-100
 
 A reader for IHO S-100 datasets and the IHO portrayal that draws them, for
 Signal K chart provider plugins (the reader) and chart plotters such as
@@ -40,7 +40,11 @@ navigation.
 
 - **ESM with `.ts` imports.** Relative imports name the `.ts` file; Node
   (22.18+) strips the types, so tests and tools run without a build step,
-  and esbuild bundles the demo.
+  and esbuild bundles the demo. Node does not strip types under
+  `node_modules`, so the package ships `dist/` (`npm run build`, run by
+  `prepack`), with the imports rewritten to `.js`.
+- **Every `src/` module is a public entry point** (`s-100/<module>`
+  through the `./*` export). Renaming or removing one breaks consumers.
 - **Chromium cannot throttle workers.** CPU-throttled timings in
   `tools/bench.mjs` only apply to the main thread.
 - **Coordinates are stored as integers** scaled by the cell's CMFX/CMFY/CMFZ;
@@ -50,6 +54,7 @@ navigation.
 
 - `npm run typecheck` — tsc over `src/`, `demo/main.ts`, `tools/` and `test/`
 - `npm test` — node's test runner over `test/*.test.ts`
+- `npm run build` — tsc → `dist/` (JavaScript and type declarations)
 - `npm run demo` — build the demo and serve it on port 8765 (needs the
   catalogue assets, see `README.md`)
 
@@ -62,8 +67,9 @@ navigation.
   title must be the commit subject on `main`.
 - **Releases are release-please.** Releasable merges (`feat`, `fix`, `perf`,
   `revert`, `type!`, `build(deps)`) update a standing `chore: release X.Y.Z`
-  PR; merging it tags and creates the GitHub Release. Never edit the version
-  by hand; steer a bump with a `Release-As: X.Y.Z` footer. There is no
-  `CHANGELOG.md`: the Releases page is the changelog. Not published to npm
-  yet.
+  PR; merging it tags, creates the GitHub Release and dispatches
+  `publish.yml`, which publishes `s-100` to npm through OIDC trusted
+  publishing (no `NPM_TOKEN`). Never edit the version by hand; steer a bump
+  with a `Release-As: X.Y.Z` footer. There is no `CHANGELOG.md`: the
+  Releases page is the changelog.
 - No AI attribution in commits or PRs.
