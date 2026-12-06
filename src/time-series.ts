@@ -26,6 +26,8 @@ export interface TimeSeries<V> {
   bounds: [number, number, number, number]
   /** Grid nodes run row by row from the south, points in the order listed. */
   geometry: CoverageGeometry
+  /** The S-100 vertical datum code of its values: its own where it gives one, else the dataset's. */
+  verticalDatum: number | undefined
   /** Each time's instant, as an ISO 8601 UTC time, oldest first. */
   times: string[]
   /** The values of every node at `times[index]`. */
@@ -48,6 +50,8 @@ export type Values<V> = (module: H5Module, records: Dataset, fills: Map<string, 
 
 const GRID = 2
 const POINTS = 3
+// Longitude and latitude in degrees, what `CoverageGeometry` and `bounds` give.
+const WGS84 = 4326
 
 /** `20251117T061500Z` as `2025-11-17T06:15:00Z`. */
 export function isoTime(value: string): string {
@@ -76,21 +80,27 @@ export async function openTimeSeries<V>(
     if (format !== GRID && format !== POINTS) {
       throw new Error(`${feature}: data coding format ${String(format)} is not supported`)
     }
+    const crs = attr(file.attrs, 'horizontalCRS')
+    if (crs !== undefined && number(crs) !== WGS84) {
+      throw new Error(`${feature}: horizontal CRS ${String(number(crs))} is not supported`)
+    }
     const bounds = boundsOf(file)
     const fills = fillValues(file, feature)
+    const rootDatum = optionalNumber(attr(file.attrs, 'verticalDatum'))
     const series = container
       .keys()
       .filter((k) => k.startsWith(`${feature}.`))
       .sort()
       .map((k) =>
-        instance(h5, container.get(k) as Group, format, bounds, (m, r) => values(m, r, fills))
+        instance(h5, container.get(k) as Group, format, bounds, rootDatum, (m, r) =>
+          values(m, r, fills)
+        )
       )
-    const datum = attr(file.attrs, 'verticalDatum')
     return {
       productSpecification: text(attr(file.attrs, 'productSpecification')),
       issueDate: text(attr(file.attrs, 'issueDate')),
       issueTime: text(attr(file.attrs, 'issueTime')),
-      verticalDatum: datum === undefined ? undefined : number(datum),
+      verticalDatum: rootDatum,
       series,
       close: h5.close
     }
@@ -110,43 +120,60 @@ function boundsOf(file: H5File): [number, number, number, number] {
   ]
 }
 
+function optionalNumber(value: unknown): number | undefined {
+  return value === undefined ? undefined : number(value)
+}
+
 function instance<V>(
   h5: OpenH5,
   group: Group,
   format: number,
   bounds: [number, number, number, number],
+  rootDatum: number | undefined,
   values: (module: H5Module, records: Dataset) => V
 ): TimeSeries<V> {
-  const a = (name: string) => number(attr(group.attrs, name))
-  const geometry: CoverageGeometry =
-    format === GRID
-      ? {
-          kind: 'grid',
-          origin: [a('gridOriginLongitude'), a('gridOriginLatitude')],
-          spacing: [a('gridSpacingLongitudinal'), a('gridSpacingLatitudinal')],
-          columns: a('numPointsLongitudinal'),
-          rows: a('numPointsLatitudinal')
-        }
-      : positions(h5.module, group)
+  const geometry = format === GRID ? grid(group) : positions(h5.module, group)
   const nodes =
     geometry.kind === 'grid' ? geometry.columns * geometry.rows : geometry.longitude.length
-  const groups = group
+  // Ordered by time, as group names need not be zero-padded.
+  const steps = group
     .keys()
     .filter((k) => /^Group_\d+$/.test(k))
-    .sort()
-  const times = groups.map((k) => isoTime(text(attr((group.get(k) as Group).attrs, 'timePoint'))))
+    .map((name) => ({
+      name,
+      time: isoTime(text(attr((group.get(name) as Group).attrs, 'timePoint')))
+    }))
+    .sort((p, q) => (p.time < q.time ? -1 : p.time > q.time ? 1 : 0))
+  const groups = steps.map((s) => s.name)
   return {
     bounds,
+    verticalDatum: optionalNumber(attr(group.attrs, 'verticalDatum')) ?? rootDatum,
     geometry,
-    times,
+    times: steps.map((s) => s.time),
     read: (index) => {
-      const name = groups.at(index)
+      const name = groups[index] as string | undefined
       const records = name === undefined ? null : (group.get(`${name}/values`) as Dataset | null)
       if (!records || records.metadata.total_size !== nodes) {
         throw new Error(`${group.path}: no ${String(nodes)} values at time ${String(index)}`)
       }
       return values(h5.module, records)
     }
+  }
+}
+
+function grid(group: Group): CoverageGeometry {
+  const a = (name: string) => number(attr(group.attrs, name))
+  const columns = a('numPointsLongitudinal')
+  const rows = a('numPointsLatitudinal')
+  if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || rows < 1) {
+    throw new Error(`${group.path}: no grid of ${String(columns)} x ${String(rows)} nodes`)
+  }
+  return {
+    kind: 'grid',
+    origin: [a('gridOriginLongitude'), a('gridOriginLatitude')],
+    spacing: [a('gridSpacingLongitudinal'), a('gridSpacingLatitudinal')],
+    columns,
+    rows
   }
 }
 

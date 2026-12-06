@@ -7,7 +7,7 @@ import type { TimeSeriesDataset } from './time-series.ts'
 export const WaterLevelTrend = { Unknown: 0, Decreasing: 1, Increasing: 2, Steady: 3 } as const
 
 export interface WaterLevel {
-  /** Metres above the dataset's vertical datum; NaN where there is no data. */
+  /** Metres above the series' `verticalDatum`; NaN where there is no data. */
   height: Float32Array
   /** A `WaterLevelTrend` value per node. */
   trend: Uint8Array

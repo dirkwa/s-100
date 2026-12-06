@@ -6,8 +6,8 @@ import { openS104, WaterLevelTrend } from '../src/s104.ts'
 import { openS111 } from '../src/s111.ts'
 import { isoTime } from '../src/time-series.ts'
 
-const sample = (product: string) =>
-  new Uint8Array(readFileSync(new URL(`data/${product}/sample.h5`, import.meta.url)))
+const sample = (product: string, name = 'sample') =>
+  new Uint8Array(readFileSync(new URL(`data/${product}/${name}.h5`, import.meta.url)))
 
 test('reads S-104 water levels on their grid, a time at a time', async () => {
   const ds = await openS104(sample('s104'))
@@ -82,4 +82,40 @@ test('refuses another product or no HDF5 at all', async () => {
 test('turns S-100 time points into ISO 8601', () => {
   assert.equal(isoTime('20251117T061500Z'), '2025-11-17T06:15:00Z')
   assert.equal(isoTime('2025-11-17'), '2025-11-17')
+})
+
+test('orders times by their instant and keeps an instance its own vertical datum', async () => {
+  const ds = await openS104(sample('s104', 'odd'))
+  try {
+    assert.equal(ds.verticalDatum, 12)
+    const [own, plain] = ds.series
+    assert.equal(own.verticalDatum, 23)
+    assert.equal(plain.verticalDatum, 12)
+    assert.deepEqual(
+      own.times,
+      Array.from({ length: 10 }, (_, h) => `2026-01-01T0${String(h)}:00:00Z`)
+    )
+    const last = own.read(9)
+    assert.equal(last.height[1], 9)
+    assert.ok(Number.isNaN(last.height[0]), 'a fill of -9999.99 is no data')
+  } finally {
+    ds.close()
+  }
+})
+
+test('reads no step outside the listed times', async () => {
+  const ds = await openS104(sample('s104'))
+  try {
+    const [s] = ds.series
+    for (const index of [-1, 0.5, NaN]) {
+      assert.throws(() => s.read(index))
+    }
+  } finally {
+    ds.close()
+  }
+})
+
+test('refuses a grid without nodes and a projected grid', async () => {
+  await assert.rejects(openS104(sample('s104', 'bad-grid')), /no grid of -3 x -2 nodes/)
+  await assert.rejects(openS111(sample('s111', 'projected')), /horizontal CRS 32619/)
 })

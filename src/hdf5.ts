@@ -142,8 +142,10 @@ export function fillToNaN(values: Float32Array, fill: number | undefined): void 
   if (fill === undefined) {
     return
   }
+  // The fill is given as text, the values are float32: -9999.99 is only equal at their precision.
+  const stored = Math.fround(fill)
   for (let i = 0; i < values.length; i++) {
-    if (values[i] === fill) values[i] = NaN
+    if (values[i] === stored) values[i] = NaN
   }
 }
 
