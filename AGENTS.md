@@ -18,6 +18,9 @@ navigation.
   constructors, so the rules never call back into JS for data.
 - `portray.ts` — runs the catalogue's Lua rules (S-100 Part 9a) in wasmoon;
   `lua/host.lua` answers the catalogue's `Host*` calls from those tables.
+- `catalogue.ts` — packs a portrayal catalogue (the files its
+  `portrayal_catalogue.xml` lists) and the feature catalogue into the one
+  object the portrayal and `render.ts` read; runs in Node and the browser.
 - `instructions.ts` — parses the drawing instructions the rules emit.
 - `geometry.ts` — feature geometry in lon/lat from the spatial records.
 - `render.ts` — drawing instructions as OpenLayers features and styles:
@@ -26,7 +29,7 @@ navigation.
 - `worker.ts`, `portray-client.ts` — parsing and portrayal in a web worker,
   and the page's side of it.
 - `demo/` — a page that loads a cell, portrays it and shows timings.
-- `tools/` — catalogue conversion (`fc2json.py`, `build-assets.ts`) and the
+- `tools/` — the demo's catalogue (`build-assets.ts`) and the
   Playwright benchmark (`bench.mjs`).
 
 ## Contracts
@@ -34,8 +37,9 @@ navigation.
 - **The IHO catalogues stay unmodified and out of the repository.** The
   S-101 portrayal and feature catalogues are IHO material (no adaptation
   without written permission); they are read from OpenS100 or the IHO
-  registry at build time. Never commit them, their converted output
-  (`demo/assets`, `data/`) or cells (`demo/data`).
+  registry by whoever runs `catalogue.ts`. Never commit them, their
+  packed output (`demo/assets`) or cells (`demo/data`); test fixtures are
+  made up.
 - **The rules see the dataset only through `host.lua`.** A rule that needs
   more data gets it from the tables `lua-data.ts` writes, never by patching
   a rule.
