@@ -1,6 +1,8 @@
 // Drawing items to OpenLayers features and styles.
 import Feature from 'ol/Feature.js';
+import type { FeatureLike } from 'ol/Feature.js';
 import type Geometry from 'ol/geom/Geometry.js';
+import Circle from 'ol/geom/Circle.js';
 import Point from 'ol/geom/Point.js';
 import MultiPoint from 'ol/geom/MultiPoint.js';
 import LineString from 'ol/geom/LineString.js';
@@ -13,6 +15,8 @@ import { parseInstructions, type AugmentedPath, type DrawItem } from './instruct
 import type { S101Dataset } from './s101.ts';
 
 export const PX_PER_MM = 96 / 25.4;
+/** Screen-sized augmented paths of the S-101 catalogue reach at most 26 mm from their light; a layer drawing them needs this render buffer. */
+export const AUGMENTED_RENDER_BUFFER = Math.ceil(30 * PX_PER_MM);
 const PT_TO_PX = 96 / 72;
 
 export interface LineStyleDef {
@@ -68,6 +72,23 @@ function asPoint(g: Geometry): Geometry {
   return g;
 }
 
+/**
+ * A ground-sized path gets a circle covering its reach, so the layer selects it while any part is in view;
+ * the style draws it from the circle's centre.
+ */
+function augmentedGeometry(anchor: Geometry, path: AugmentedPath): Geometry {
+  if (!path.geographic || !(anchor instanceof Point)) return anchor;
+  const reach = Math.max(...path.segments.map((s) => (s.type === 'ray' ? s.length : s.radius)));
+  const center = anchor.getCoordinates();
+  const mapUnitsPerMetre = 1 / Math.cos((toLonLat(center)[1] * Math.PI) / 180);
+  return new Circle(center, reach * mapUnitsPerMetre);
+}
+
+const augmentedAnchor = (f: FeatureLike): Geometry | undefined => {
+  const g = f.getGeometry();
+  return g instanceof Circle ? new Point(g.getCenter()) : (g as Geometry | undefined);
+};
+
 function geometryFor(ds: S101Dataset, item: DrawItem, own: Geometry | undefined): Geometry | undefined {
   let g: Geometry | undefined = own;
   if (item.augmentedPoint) g = new Point(fromLonLat(item.augmentedPoint));
@@ -77,7 +98,7 @@ function geometryFor(ds: S101Dataset, item: DrawItem, own: Geometry | undefined)
     else if (parts.length) g = toOl({ type: 'LineString', lines: parts.flatMap((p) => (p.type === 'LineString' ? p.lines : [])) });
   }
   if (!g) return undefined;
-  if (item.augmented) return asPoint(g);
+  if (item.augmented) return augmentedGeometry(asPoint(g), item.augmented);
   if (item.kind === 'line') return asLines(g);
   if (item.kind === 'point' || item.kind === 'text') return asPoint(g);
   if ((item.kind === 'fill' || item.kind === 'pattern') && !(g instanceof Polygon)) return undefined;
@@ -210,6 +231,7 @@ export class Stylist {
     const { color, width, dash } = this.lineLook(item);
     return new Style({
       zIndex: item.priority,
+      geometry: augmentedAnchor,
       renderer: (coords, state) => {
         const [x, y] = coords as number[];
         const mm = PX_PER_MM * state.pixelRatio;
@@ -224,13 +246,17 @@ export class Stylist {
         ctx.lineCap = 'butt';
         ctx.setLineDash(dash ? dash.map((v) => v * state.pixelRatio) : []);
         ctx.beginPath();
-        if (path.type === 'ray') {
-          const a = screenAngle(path.bearing);
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + Math.cos(a) * path.length * k, y + Math.sin(a) * path.length * k);
-        } else {
-          const a0 = screenAngle(path.start);
-          ctx.arc(x, y, path.radius * k, a0, a0 + (path.extent * Math.PI) / 180);
+        for (const seg of path.segments) {
+          if (seg.type === 'ray') {
+            const a = screenAngle(seg.bearing);
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + Math.cos(a) * seg.length * k, y + Math.sin(a) * seg.length * k);
+          } else {
+            const a0 = screenAngle(seg.start);
+            const a1 = a0 + (seg.extent * Math.PI) / 180;
+            ctx.moveTo(x + Math.cos(a0) * seg.radius * k, y + Math.sin(a0) * seg.radius * k);
+            ctx.arc(x, y, seg.radius * k, a0, a1, seg.extent < 0);
+          }
         }
         ctx.stroke();
         ctx.restore();

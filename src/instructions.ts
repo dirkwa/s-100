@@ -24,14 +24,19 @@ export interface DrawItem {
   hAlign?: string;
   vAlign?: string;
   text?: string;
-  /** a path in millimetres around the feature's point, for light sectors */
+  /** a path around the feature's point, for light sectors */
   augmented?: AugmentedPath;
 }
 
-/** Angles are true bearings in degrees; lengths are metres on the ground when `geographic`, else millimetres on the screen. */
-export type AugmentedPath =
-  | { type: 'ray'; bearing: number; length: number; geographic: boolean }
-  | { type: 'arc'; radius: number; start: number; extent: number; geographic: boolean };
+/** Angles are true bearings in degrees, a negative extent anticlockwise; lengths are metres on the ground when `geographic`, else millimetres on the screen. */
+export type AugmentedSegment =
+  | { type: 'ray'; bearing: number; length: number }
+  | { type: 'arc'; radius: number; start: number; extent: number };
+
+export interface AugmentedPath {
+  segments: AugmentedSegment[];
+  geographic: boolean;
+}
 
 export function parseInstructions(src: string): DrawItem[] {
   const items: DrawItem[] = [];
@@ -45,7 +50,7 @@ export function parseInstructions(src: string): DrawItem[] {
   let dash: number[] | undefined;
   let interval: number;
   let augmented: AugmentedPath | undefined;
-  let pendingArc: AugmentedPath | undefined;
+  let pendingSegments: AugmentedSegment[] = [];
   let rotation = 0;
   let offset: [number, number] = [0, 0];
   let fontSize = 10;
@@ -93,17 +98,17 @@ export function parseInstructions(src: string): DrawItem[] {
         spatialRefs = [];
         augmentedPoint = undefined;
         augmented = undefined;
-        pendingArc = undefined;
+        pendingSegments = [];
         break;
       case 'AugmentedRay':
-        augmented = { type: 'ray', bearing: Number(args[1]), length: Number(args[3]), geographic: args[2] === 'GeographicCRS' };
+        augmented = { segments: [{ type: 'ray', bearing: Number(args[1]), length: Number(args[3]) }], geographic: args[2] === 'GeographicCRS' };
         break;
       case 'ArcByRadius':
-        pendingArc = { type: 'arc', radius: Number(args[2]), start: args[3] ? Number(args[3]) : 0, extent: args[4] ? Number(args[4]) : 360, geographic: false };
+        pendingSegments = [...pendingSegments, { type: 'arc', radius: Number(args[2]), start: args[3] ? Number(args[3]) : 0, extent: args[4] ? Number(args[4]) : 360 }];
         break;
       case 'AugmentedPath':
-        augmented = pendingArc && { ...pendingArc, geographic: args[2] === 'GeographicCRS' };
-        pendingArc = undefined;
+        augmented = pendingSegments.length ? { segments: pendingSegments, geographic: args[2] === 'GeographicCRS' } : undefined;
+        pendingSegments = [];
         break;
       case 'LineStyle':
         if (args[0] === '_simple_') {
