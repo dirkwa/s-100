@@ -37,9 +37,14 @@ navigation.
   instructions a catalogue's rules emit (S-102 depth shades and the like).
 - `depth.ts` — an S-102 grid's extent and its depth contours (marching
   squares) as lon/lat lines.
+- `currents.ts` — S-111 currents as the specification portrays them: speed
+  band colours and arrow lengths.
 - `time-series.ts` — time series coverages on a grid or at positions, read
   a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
   currents) are built on it.
+- `coverage.ts` — where those values lie and when, without HDF5: each
+  node's position and the time nearest an instant, for pages that get the
+  values from a worker.
 - `demo/` — a page that loads a cell, portrays it and shows timings.
 - `tools/` — the demo's catalogue (`build-assets.ts`), the
   Playwright benchmark (`bench.ts`) and the made-up HDF5 test files

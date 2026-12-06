@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { openS104, WaterLevelTrend } from '../src/s104.ts'
 import { openS111 } from '../src/s111.ts'
+import { nearestTime, nodeCount, nodePosition } from '../src/coverage.ts'
 import { isoTime } from '../src/time-series.ts'
 
 const sample = (product: string, name = 'sample') =>
@@ -118,4 +119,31 @@ test('reads no step outside the listed times', async () => {
 test('refuses a grid without nodes and a projected grid', async () => {
   await assert.rejects(openS104(sample('s104', 'bad-grid')), /no grid of -3 x -2 nodes/)
   await assert.rejects(openS111(sample('s111', 'projected')), /horizontal CRS 32619/)
+})
+
+test('places grid nodes row by row from the south, and listed points as listed', () => {
+  const grid = {
+    kind: 'grid' as const,
+    origin: [10, 50] as [number, number],
+    spacing: [0.5, 0.25] as [number, number],
+    columns: 3,
+    rows: 2
+  }
+  assert.equal(nodeCount(grid), 6)
+  assert.deepEqual(nodePosition(grid, 0), [10, 50])
+  assert.deepEqual(nodePosition(grid, 4), [10.5, 50.25])
+  const points = {
+    kind: 'points' as const,
+    longitude: Float64Array.from([1, 2]),
+    latitude: Float64Array.from([3, 4])
+  }
+  assert.equal(nodeCount(points), 2)
+  assert.deepEqual(nodePosition(points, 1), [2, 4])
+})
+
+test('finds the time nearest an instant', () => {
+  const times = ['2025-11-17T06:00:00Z', '2025-11-17T06:15:00Z', '2025-11-17T06:30:00Z']
+  assert.equal(nearestTime(times, Date.parse('2025-11-17T06:20:00Z')), 1)
+  assert.equal(nearestTime(times, Date.parse('2025-11-18T00:00:00Z')), 2)
+  assert.equal(nearestTime(times, 0), 0)
 })

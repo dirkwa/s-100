@@ -4,22 +4,9 @@
 import type { Dataset, Group } from 'h5wasm'
 import { attr, fillValues, number, openH5, readMembers, text } from './hdf5.ts'
 import type { H5File, H5Module, OpenH5 } from './hdf5.ts'
+import type { CoverageGeometry } from './coverage.ts'
 
-export type CoverageGeometry =
-  | {
-      kind: 'grid'
-      /** Longitude and latitude of the first node, the south-west corner. */
-      origin: [number, number]
-      /** Degrees between nodes, east and north. */
-      spacing: [number, number]
-      columns: number
-      rows: number
-    }
-  | {
-      kind: 'points'
-      longitude: Float64Array
-      latitude: Float64Array
-    }
+export type { CoverageGeometry } from './coverage.ts'
 
 export interface TimeSeries<V> {
   /** West, south, east, north in degrees. */

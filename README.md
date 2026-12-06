@@ -45,7 +45,12 @@ Not for navigation.
   S-111 surface currents (speed and direction), on a regular grid or at
   listed positions, with the time of each step. A dataset holds days of
   them, so `openS104`/`openS111` read one time at a time (`read(index)`)
-  and must be `close`d.
+  and must be `close`d. `src/coverage.ts` places a node (`nodePosition`)
+  and finds the time step nearest an instant (`nearestTime`) without
+  loading HDF5.
+- `src/currents.ts`: S-111 currents as the specification portrays them
+  (Edition 1.0.1, 9.2): the speed bands' colours and the arrow length per
+  speed.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 
