@@ -52,12 +52,13 @@ image layer: the chart is drawn once and the picture moves while panning;
 ## Use
 
 ```sh
-npm install s-100
+npm install @dirkwa/s-100
 ```
 
-Each module is its own entry point, `s-100/<module>` (`s-100/s101`,
-`s-100/portray`, `s-100/render`, …), built to JavaScript with type
-declarations; `s-100/lua/host.lua` is the portrayal host. OpenLayers is a
+Each module is its own entry point, `@dirkwa/s-100/<module>`
+(`@dirkwa/s-100/s101`, `@dirkwa/s-100/portray`, `@dirkwa/s-100/render`,
+…), built to JavaScript with type declarations;
+`@dirkwa/s-100/lua/host.lua` is the portrayal host. OpenLayers is a
 peer dependency, needed only by `render`, `geometry` and the worker client.
 
 ## Not yet
