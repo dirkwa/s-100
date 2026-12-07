@@ -135,6 +135,18 @@ export function datasetToLua(ds: S101Dataset): string {
   return parts.join('')
 }
 
+/**
+ * Coverage features (an S-102 surface, say) as the dataset the rules read:
+ * a coverage has no attributes or geometry the rules need, only its code.
+ */
+export function coverageDatasetToLua(features: { id: string; code: string }[]): string {
+  return (
+    `DS={FI={${features.map((f) => str(f.id)).join(',')}},F={` +
+    features.map((f) => `[${str(f.id)}]={c=${str(f.code)},a={},sp={},ia={},fa={}},`).join('') +
+    '},I={},SP={},SF={}}'
+  )
+}
+
 export function catalogueToLua(fc: FeatureCatalogue): string {
   const list = (a: string[]) => '{' + a.map(str).join(',') + '}'
   const bind = (b: Record<string, number | null>) =>

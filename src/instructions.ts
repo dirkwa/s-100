@@ -1,6 +1,6 @@
 // S-100 Part 9a drawing instructions to a flat list of drawing items.
 
-export type ItemKind = 'point' | 'line' | 'fill' | 'pattern' | 'text'
+export type ItemKind = 'point' | 'line' | 'fill' | 'pattern' | 'text' | 'coverage'
 
 export interface DrawItem {
   kind: ItemKind
@@ -26,6 +26,30 @@ export interface DrawItem {
   text?: string
   /** a path around the feature's point, for light sectors */
   augmented?: AugmentedPath
+  /** `coverage`: the coverage attribute coloured, and how its values map to colours */
+  attribute?: string
+  lookups?: CoverageLookup[]
+}
+
+/** How a lookup entry's bounds hold (S-100 Part 9a, the closures of its intervals). */
+export type IntervalClosure =
+  | 'openInterval'
+  | 'geLtInterval'
+  | 'gtLeInterval'
+  | 'closedInterval'
+  | 'gtSemiInterval'
+  | 'geSemiInterval'
+  | 'ltSemiInterval'
+  | 'leSemiInterval'
+
+/** A coverage value range and its colour, from `LookupEntry` and the `CoverageColor` before it. */
+export interface CoverageLookup {
+  label: string
+  lower?: number
+  upper?: number
+  closure: IntervalClosure
+  color: string
+  transparency: number
 }
 
 /** Angles are true bearings in degrees, a negative extent anticlockwise; lengths are metres on the ground when `geographic`, else millimetres on the screen. */
@@ -60,6 +84,8 @@ export function parseInstructions(src: string): DrawItem[] {
   let italic = false
   let hAlign = 'Start'
   let vAlign = 'Baseline'
+  let coverageColor = { color: '', transparency: 0 }
+  let lookups: CoverageLookup[] = []
 
   const base = (kind: ItemKind, ref: string): DrawItem => ({
     kind,
@@ -188,6 +214,25 @@ export function parseInstructions(src: string): DrawItem[] {
       case 'AreaFillReference':
         items.push(base('pattern', arg))
         break
+      case 'CoverageColor':
+        coverageColor = { color: args[0], transparency: Number(args[1]) || 0 }
+        break
+      case 'LookupEntry':
+        lookups = [
+          ...lookups,
+          {
+            label: args[0],
+            lower: bound(args[1]),
+            upper: bound(args[2]),
+            closure: args[3] as IntervalClosure,
+            ...coverageColor
+          }
+        ]
+        break
+      case 'CoverageFill':
+        items.push({ ...base('coverage', args[0]), attribute: args[0], lookups })
+        lookups = []
+        break
       case 'TextInstruction':
         items.push({
           ...base('text', ''),
@@ -203,4 +248,8 @@ export function parseInstructions(src: string): DrawItem[] {
     }
   }
   return items
+}
+
+function bound(text: string | undefined): number | undefined {
+  return text === undefined || text === '' ? undefined : Number(text)
 }

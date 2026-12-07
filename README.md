@@ -33,6 +33,14 @@ Not for navigation.
   [h5wasm](https://github.com/usnistgov/h5wasm): each coverage's depth and
   uncertainty grid with its origin and spacing, no data as NaN. A million
   nodes take about 150 ms in Node.
+- `src/coverage-fill.ts`: a coverage drawn as the portrayal catalogue says
+  (`CoverageColor`, `LookupEntry` and `CoverageFill` instructions, S-100
+  Part 9a), with the colours of the catalogue's palette, as an RGBA image.
+  The S-102 catalogue runs unchanged in `portray.ts`, with the mariner's
+  contours as its context parameters.
+- `src/depth.ts`: an S-102 grid's extent, and the contour at any depth as
+  lon/lat lines, so a plotter draws its own safety contour from the grid.
+  A 1000 x 1000 grid takes 25-40 ms per contour in Node.
 - `src/s104.ts`, `src/s111.ts`: S-104 water levels (height and trend) and
   S-111 surface currents (speed and direction), on a regular grid or at
   listed positions, with the time of each step. A dataset holds days of

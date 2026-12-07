@@ -380,6 +380,9 @@ export class Stylist {
             })
           })
         ]
+      case 'coverage':
+        // Coverages are images, drawn by coverage-fill.ts, not vector styles.
+        return []
     }
   }
 }

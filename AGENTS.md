@@ -33,6 +33,10 @@ navigation.
   attributes, fill values, and compound members read as raw bytes, since
   h5wasm's own reading makes an array per record.
 - `s102.ts` — S-102 depth grids.
+- `coverage-fill.ts` — a coverage as an RGBA image from the coverage
+  instructions a catalogue's rules emit (S-102 depth shades and the like).
+- `depth.ts` — an S-102 grid's extent and its depth contours (marching
+  squares) as lon/lat lines.
 - `time-series.ts` — time series coverages on a grid or at positions, read
   a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
   currents) are built on it.
