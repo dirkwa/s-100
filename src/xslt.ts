@@ -87,10 +87,10 @@ function included(
     // The processor resolves prefixes in patterns and expressions from the
     // main stylesheet's element, so the bindings go there too.
     for (const [declaration, uri] of bindings) {
-      const bound: unknown = sheet.getAttributeValue(declaration)
-      if (bound === undefined || bound === null) sheet.setAttribute(declaration, uri)
+      const bound = attribute(sheet, declaration)
+      if (bound === undefined) sheet.setAttribute(declaration, uri)
       else if (bound !== uri) {
-        throw new Error(`${href} binds ${declaration} to ${uri}, ${name} to ${String(bound)}`)
+        throw new Error(`${href} binds ${declaration} to ${uri}, ${name} to ${bound}`)
       }
     }
     for (const element of children(from)) {

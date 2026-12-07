@@ -42,7 +42,8 @@ export function nodeCount(geometry: CoverageGeometry): number {
 export function isoTime(value: string): string {
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(?:Z|([+-]\d{2}):?(\d{2}))?$/.exec(value)
   if (!m) return value
-  const zone = m[7] === undefined ? 'Z' : `${m[7]}:${m[8]}`
+  const [, hours, minutes] = [m[7], m[7] as string | undefined, m[8]]
+  const zone = hours === undefined ? 'Z' : `${hours}:${minutes}`
   return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${zone}`
 }
 
