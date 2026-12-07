@@ -1,0 +1,214 @@
+// Runs an IHO S-100 XSLT portrayal catalogue (S-100 Part 9, as the S-104
+// and S-111 catalogues are written) over a dataset, and reads the display
+// list it writes into the same drawing items the Lua rules give.
+import { Xslt, XmlParser, type XDocument, type XNode } from 'xslt-processor'
+import type { CoverageLookup, CoverageSymbol, DrawItem, IntervalClosure } from './instructions.ts'
+
+/** A feature as the rules see it: `<code id primitive>` with one child element per attribute. */
+export interface XsltFeature {
+  id: string
+  code: string
+  primitive: 'Point' | 'Curve' | 'Surface' | 'Coverage'
+  attributes?: Partial<Record<string, string | number>>
+}
+
+const ELEMENT = 1
+const TEXT = 3
+const NAME = /^[A-Za-z_][\w.-]*$/
+
+/** The dataset document the catalogue's `main.xsl` matches (`Dataset/Features/*`). */
+export function xsltDataset(features: XsltFeature[]): string {
+  const xml = features.map((f) => {
+    const attributes = Object.entries(f.attributes ?? {})
+      .filter((entry): entry is [string, string | number] => entry[1] !== undefined)
+      .map(([name, value]) => `<${element(name)}>${escape(String(value))}</${name}>`)
+      .join('')
+    return `<${element(f.code)} id="${escape(f.id)}" primitive="${f.primitive}">${attributes}</${f.code}>`
+  })
+  return `<Dataset><Features>${xml.join('')}</Features></Dataset>`
+}
+
+function element(name: string): string {
+  if (!NAME.test(name)) throw new Error(`not an XML name: ${name}`)
+  return name
+}
+
+function escape(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/** Runs a catalogue's XSLT rules; `rules` maps rule file names to their text. */
+export class XsltPortrayer {
+  private readonly stylesheet: XDocument
+  private readonly parser = new XmlParser()
+  private readonly xslt = new Xslt()
+
+  constructor(rules: Partial<Record<string, string>>, main = 'main.xsl') {
+    this.stylesheet = this.parser.xmlParse(included(rules, main, new Set()))
+  }
+
+  /** The drawing items of each feature, by feature id. */
+  async portray(datasetXml: string): Promise<Map<string, DrawItem[]>> {
+    const out = await this.xslt.xsltProcess(this.parser.xmlParse(datasetXml), this.stylesheet)
+    return displayListItems(this.parser.xmlParse(out))
+  }
+}
+
+/**
+ * The stylesheet with its `xsl:include`s replaced by the top-level elements
+ * of the files they name, which is what an include means; done here because
+ * the rules come from a packed catalogue, not from URLs.
+ */
+function included(rules: Partial<Record<string, string>>, name: string, seen: Set<string>): string {
+  const text = rules[name]
+  if (text === undefined) throw new Error(`rule file ${name} missing from the catalogue`)
+  if (seen.has(name)) throw new Error(`rule file ${name} includes itself`)
+  const inner = new Set(seen).add(name)
+  return text.replace(/<xsl:include\s+href="([^"]+)"\s*\/>/g, (_, href: string) =>
+    topLevel(included(rules, href, inner))
+  )
+}
+
+function topLevel(stylesheet: string): string {
+  return stylesheet
+    .replace(/<\?xml[^>]*\?>/, '')
+    .replace(/^[\s\S]*?<xsl:(?:transform|stylesheet)\b[^>]*>/, '')
+    .replace(/<\/xsl:(?:transform|stylesheet)>\s*$/, '')
+}
+
+/**
+ * A display list (S-100 Part 9 presentation model) as drawing items by
+ * feature id. Point, text and coverage instructions are read; the others
+ * are left out.
+ */
+export function displayListItems(doc: XNode): Map<string, DrawItem[]> {
+  const items = new Map<string, DrawItem[]>()
+  const list = children(doc)[0] as XNode | undefined
+  for (const instruction of list ? children(list) : []) {
+    const item = drawItem(instruction)
+    const feature = text(child(instruction, 'featureReference'))
+    if (!item || feature === undefined) continue
+    const forFeature = items.get(feature)
+    if (forFeature) forFeature.push(item)
+    else items.set(feature, [item])
+  }
+  return items
+}
+
+function drawItem(node: XNode): DrawItem | undefined {
+  const viewingGroup = number(child(node, 'viewingGroup'))
+  const base = {
+    viewingGroups: viewingGroup === undefined ? [] : [viewingGroup],
+    priority: number(child(node, 'drawingPriority')) ?? 0,
+    spatialRefs: []
+  }
+  switch (node.nodeName) {
+    case 'pointInstruction': {
+      const symbol = child(node, 'symbol')
+      if (!symbol) return undefined
+      return {
+        ...base,
+        kind: 'point',
+        ref: attribute(symbol, 'reference') ?? '',
+        rotation: Number(attribute(symbol, 'rotation') ?? 0)
+      }
+    }
+    case 'textInstruction': {
+      const point = child(node, 'textPoint')
+      const element = point && child(point, 'element')
+      if (!point || !element) return undefined
+      const offset = child(point, 'offset')
+      const font = child(element, 'fontCharacteristics')
+      return {
+        ...base,
+        kind: 'text',
+        ref: '',
+        text: text(child(element, 'text')) ?? '',
+        fontSize: number(child(element, 'bodySize')) ?? 10,
+        fontColor: text(child(element, 'foreground')) ?? 'CHBLK',
+        italic: text(font && child(font, 'slant')) === 'Italic',
+        hAlign: attribute(point, 'horizontalAlignment') ?? 'Start',
+        vAlign: attribute(point, 'verticalAlignment') ?? 'Baseline',
+        offset: offset ? [number(child(offset, 'x')) ?? 0, number(child(offset, 'y')) ?? 0] : [0, 0]
+      }
+    }
+    case 'coverageInstruction': {
+      const fill = child(node, 'coverageFill')
+      const code = text(fill && child(fill, 'attributeCode'))
+      if (!fill || code === undefined) return undefined
+      return {
+        ...base,
+        kind: 'coverage',
+        ref: code,
+        attribute: code,
+        lookups: children(fill)
+          .filter((n) => n.nodeName === 'lookup')
+          .map(lookup)
+      }
+    }
+    default:
+      return undefined
+  }
+}
+
+function lookup(node: XNode): CoverageLookup {
+  const range = child(node, 'range')
+  const color = child(node, 'color')
+  const symbol = child(node, 'symbol')
+  return {
+    label: text(child(node, 'label')) ?? '',
+    lower: optional(range && attribute(range, 'lower')),
+    upper: optional(range && attribute(range, 'upper')),
+    closure:
+      (range && (attribute(range, 'closure') as IntervalClosure | undefined)) ?? 'closedInterval',
+    ...(color && {
+      color: text(color) ?? '',
+      transparency: Number(attribute(color, 'transparency') ?? 0)
+    }),
+    ...(symbol && { symbol: coverageSymbol(symbol) })
+  }
+}
+
+function coverageSymbol(node: XNode): CoverageSymbol {
+  return {
+    reference: attribute(node, 'reference') ?? '',
+    rotationAttribute: text(child(node, 'rotationAttribute')),
+    rotationFactor: number(child(node, 'rotationFactor')) ?? 1,
+    scaleAttribute: text(child(node, 'scaleAttribute')),
+    scaleFactor: number(child(node, 'scaleFactor')) ?? 1,
+    defaultScaleFactor: optional(attribute(node, 'defaultScaleFactor')) ?? 1
+  }
+}
+
+function children(node: XNode): XNode[] {
+  return node.childNodes.filter((n) => n.nodeType === ELEMENT)
+}
+
+function child(node: XNode, name: string): XNode | undefined {
+  return children(node).find((n) => n.nodeName === name)
+}
+
+function attribute(node: XNode, name: string): string | undefined {
+  const value: unknown = node.getAttributeValue(name)
+  return typeof value === 'string' ? value : undefined
+}
+
+function text(node: XNode | undefined): string | undefined {
+  if (!node) return undefined
+  const parts = node.childNodes.filter((n) => n.nodeType === TEXT).map((n) => String(n.nodeValue))
+  return parts.length ? parts.join('').trim() : undefined
+}
+
+function number(node: XNode | undefined): number | undefined {
+  return optional(text(node))
+}
+
+function optional(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined
+  const n = Number(value)
+  return Number.isNaN(n) ? undefined : n
+}

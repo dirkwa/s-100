@@ -64,7 +64,7 @@ export async function buildCatalogue(sources: CatalogueSources): Promise<Catalog
     const text = texts[i]
     switch (f.type) {
       case 'Rule':
-        if (name.endsWith('.lua')) rules[name] = text
+        if (name.endsWith('.lua') || name.endsWith('.xsl')) rules[name] = text
         break
       case 'Symbol':
         if (name.endsWith('.svg')) symbols[stem] = compactSvg(text)

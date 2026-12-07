@@ -48,9 +48,13 @@ Not for navigation.
   and must be `close`d. `src/coverage.ts` places a node (`nodePosition`)
   and finds the time step nearest an instant (`nearestTime`) without
   loading HDF5.
-- `src/currents.ts`: S-111 currents as the specification portrays them
-  (Edition 1.0.1, 9.2): the speed bands' colours and the arrow length per
-  speed.
+- `src/xslt.ts`: runs an XSLT portrayal catalogue (the S-104 and S-111
+  catalogues are written so) unchanged, with
+  [xslt-processor](https://github.com/DesignLiquido/xslt-processor), and
+  reads the display list it writes into the same drawing items as the Lua
+  rules give: S-111 arrows as coverage symbols (`coverageSymbol` in
+  `src/coverage-fill.ts` picks each node's symbol, rotation and scale),
+  S-104 heights as text. About 20 ms per run in Node.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 

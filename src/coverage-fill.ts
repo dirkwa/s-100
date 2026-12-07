@@ -1,6 +1,6 @@
 // A coverage drawn as its portrayal says (S-100 Part 9a `CoverageFill`):
 // each node in the colour of the lookup entry its value falls in.
-import type { CoverageLookup } from './instructions.ts'
+import type { CoverageLookup, CoverageSymbol } from './instructions.ts'
 
 export interface CoverageImage {
   width: number
@@ -56,9 +56,10 @@ export function coverageImage(
   palette: Partial<Record<string, string>>
 ): CoverageImage {
   const colours = lookups.map((e) => {
+    if (e.color === undefined) return undefined
     const [r, g, b] = rgb(palette[e.color], e.color)
     // Part 9a transparency runs from 0 (opaque) to 1 (invisible).
-    return [r, g, b, Math.round(255 * (1 - e.transparency))]
+    return [r, g, b, Math.round(255 * (1 - (e.transparency ?? 0)))]
   })
   const data = new Uint8ClampedArray(columns * rows * 4)
   for (let y = 0; y < rows; y++) {
@@ -67,9 +68,42 @@ export function coverageImage(
       const v = values[row * columns + x]
       if (Number.isNaN(v)) continue
       const i = lookups.findIndex((e) => inLookup(v, e))
-      if (i < 0) continue
-      data.set(colours[i], (y * columns + x) * 4)
+      const colour = i < 0 ? undefined : colours[i]
+      if (colour) data.set(colour, (y * columns + x) * 4)
     }
   }
   return { width: columns, height: rows, data }
+}
+
+/** A coverage symbol placed at a node: which, turned clockwise from north by `rotation` degrees, and scaled. */
+export interface PlacedSymbol {
+  reference: string
+  rotation: number
+  scale: number
+}
+
+/**
+ * The symbol at a node whose attributes are `values`, from the entry its
+ * `attribute` value falls in, or none (no value, no entry, or an entry
+ * without a symbol).
+ */
+export function coverageSymbol(
+  values: Partial<Record<string, number>>,
+  attribute: string,
+  lookups: CoverageLookup[]
+): PlacedSymbol | undefined {
+  const v = values[attribute]
+  if (v === undefined || Number.isNaN(v)) return undefined
+  const symbol = lookups.find((e) => inLookup(v, e))?.symbol
+  return symbol && placed(symbol, values)
+}
+
+function placed(s: CoverageSymbol, values: Partial<Record<string, number>>): PlacedSymbol {
+  const turn = s.rotationAttribute === undefined ? 0 : values[s.rotationAttribute]
+  const size = s.scaleAttribute === undefined ? undefined : values[s.scaleAttribute]
+  return {
+    reference: s.reference,
+    rotation: (turn ?? 0) * s.rotationFactor,
+    scale: size === undefined || Number.isNaN(size) ? s.defaultScaleFactor : size * s.scaleFactor
+  }
 }
