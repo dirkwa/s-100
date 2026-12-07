@@ -34,12 +34,18 @@ export function nodeCount(geometry: CoverageGeometry): number {
   return geometry.kind === 'points' ? geometry.longitude.length : geometry.columns * geometry.rows
 }
 
-/** The index of the time nearest `instant` (ms since the epoch) among ISO 8601 `times`. */
+/** `20251117T061500Z` (ISO 8601 basic) as `2025-11-17T06:15:00Z`, which `Date.parse` reads. */
+export function isoTime(value: string): string {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z?$/.exec(value)
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : value
+}
+
+/** The index of the time nearest `instant` (ms since the epoch) among ISO 8601 `times`, basic or extended. */
 export function nearestTime(times: string[], instant: number): number {
   let best = 0
   let bestGap = Infinity
   times.forEach((t, i) => {
-    const gap = Math.abs(Date.parse(t) - instant)
+    const gap = Math.abs(Date.parse(isoTime(t)) - instant)
     if (gap < bestGap) {
       best = i
       bestGap = gap

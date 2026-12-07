@@ -98,12 +98,17 @@ export function coverageSymbol(
   return symbol && placed(symbol, values)
 }
 
-function placed(s: CoverageSymbol, values: Partial<Record<string, number>>): PlacedSymbol {
+/** None where the symbol turns with a value the node lacks: it would point nowhere. */
+function placed(
+  s: CoverageSymbol,
+  values: Partial<Record<string, number>>
+): PlacedSymbol | undefined {
   const turn = s.rotationAttribute === undefined ? 0 : values[s.rotationAttribute]
+  if (turn === undefined || Number.isNaN(turn)) return undefined
   const size = s.scaleAttribute === undefined ? undefined : values[s.scaleAttribute]
   return {
     reference: s.reference,
-    rotation: (turn ?? 0) * s.rotationFactor,
+    rotation: turn * s.rotationFactor,
     scale: size === undefined || Number.isNaN(size) ? s.defaultScaleFactor : size * s.scaleFactor
   }
 }

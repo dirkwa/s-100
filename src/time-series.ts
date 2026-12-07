@@ -4,7 +4,9 @@
 import type { Dataset, Group } from 'h5wasm'
 import { attr, fillValues, number, openH5, readMembers, text } from './hdf5.ts'
 import type { H5File, H5Module, OpenH5 } from './hdf5.ts'
-import type { CoverageGeometry } from './coverage.ts'
+import { isoTime, type CoverageGeometry } from './coverage.ts'
+
+export { isoTime }
 
 export type { CoverageGeometry } from './coverage.ts'
 
@@ -39,12 +41,6 @@ const GRID = 2
 const POINTS = 3
 // Longitude and latitude in degrees, what `CoverageGeometry` and `bounds` give.
 const WGS84 = 4326
-
-/** `20251117T061500Z` as `2025-11-17T06:15:00Z`. */
-export function isoTime(value: string): string {
-  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z?$/.exec(value)
-  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : value
-}
 
 /**
  * Opens the time series coverages of `feature` (a feature container such as

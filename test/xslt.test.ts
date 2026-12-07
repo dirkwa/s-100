@@ -125,14 +125,43 @@ test('places a coverage symbol from its entry', async () => {
     scale: 0.8
   })
   assert.equal(coverageSymbol({ speed: NaN, direction: 0 }, 'speed', lookups), undefined)
+  assert.equal(coverageSymbol({ speed: 4, direction: NaN }, 'speed', lookups), undefined)
+  assert.equal(coverageSymbol({ speed: 4 }, 'speed', lookups), undefined)
   assert.equal(coverageSymbol({ speed: -1, direction: 0 }, 'speed', lookups), undefined)
+})
+
+test('includes in either quote style, with the namespaces of the file included', async () => {
+  const rules = {
+    'main.xsl': `<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+  <xsl:include href='Feature.xsl'/>
+  <xsl:template match="/"><displayList><xsl:apply-templates select="Dataset/Features/*"/></displayList></xsl:template>
+</xsl:transform>`,
+    'Feature.xsl': `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:test" version="1.0">
+  <xsl:template match="Level[@primitive='Point']">
+    <xsl:variable name="kind" select="'p:label'"/>
+    <p:textInstruction><featureReference><xsl:value-of select="@id"/></featureReference></p:textInstruction>
+    <textInstruction>
+      <featureReference><xsl:value-of select="@id"/></featureReference>
+      <textPoint><element><text>x</text></element></textPoint>
+    </textInstruction>
+  </xsl:template>
+</xsl:stylesheet>`
+  }
+  const items = await new XsltPortrayer(rules).portray(
+    xsltDataset([{ id: '9', code: 'Level', primitive: 'Point' }])
+  )
+  assert.deepEqual(
+    items.get('9')?.map((item) => item.text),
+    ['x']
+  )
 })
 
 test('refuses rules that include themselves and names that are not XML', () => {
   assert.throws(
     () =>
       new XsltPortrayer({
-        'main.xsl': '<xsl:transform><xsl:include href="main.xsl"/></xsl:transform>'
+        'main.xsl':
+          '<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:include href="main.xsl"/></xsl:transform>'
       }),
     /includes itself/
   )

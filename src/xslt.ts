@@ -13,6 +13,7 @@ export interface XsltFeature {
 }
 
 const ELEMENT = 1
+const ATTRIBUTE = 2
 const TEXT = 3
 const NAME = /^[A-Za-z_][\w.-]*$/
 
@@ -48,7 +49,7 @@ export class XsltPortrayer {
   private readonly xslt = new Xslt()
 
   constructor(rules: Partial<Record<string, string>>, main = 'main.xsl') {
-    this.stylesheet = this.parser.xmlParse(included(rules, main, new Set()))
+    this.stylesheet = included(this.parser, rules, main, new Set())
   }
 
   /** The drawing items of each feature, by feature id. */
@@ -58,26 +59,56 @@ export class XsltPortrayer {
   }
 }
 
+const XSLT_NS = 'http://www.w3.org/1999/XSL/Transform'
+
 /**
  * The stylesheet with its `xsl:include`s replaced by the top-level elements
  * of the files they name, which is what an include means; done here because
- * the rules come from a packed catalogue, not from URLs.
+ * the rules come from a packed catalogue, not from URLs. Each element keeps
+ * the namespace declarations of the stylesheet it came from.
  */
-function included(rules: Partial<Record<string, string>>, name: string, seen: Set<string>): string {
+function included(
+  parser: XmlParser,
+  rules: Partial<Record<string, string>>,
+  name: string,
+  seen: Set<string>
+): XDocument {
   const text = rules[name]
   if (text === undefined) throw new Error(`rule file ${name} missing from the catalogue`)
   if (seen.has(name)) throw new Error(`rule file ${name} includes itself`)
   const inner = new Set(seen).add(name)
-  return text.replace(/<xsl:include\s+href="([^"]+)"\s*\/>/g, (_, href: string) =>
-    topLevel(included(rules, href, inner))
-  )
+  const doc = parser.xmlParse(text)
+  const sheet = stylesheetElement(doc, name)
+  for (const include of children(sheet).filter(isXslt('include'))) {
+    const href = attribute(include, 'href')
+    if (href === undefined) throw new Error(`an xsl:include in ${name} names no file`)
+    const from = stylesheetElement(included(parser, rules, href, inner), href)
+    const bindings = namespaceDeclarations(from)
+    for (const element of children(from)) {
+      for (const [declaration, uri] of bindings) {
+        if (!element.hasAttribute(declaration)) element.setAttribute(declaration, uri)
+      }
+      sheet.insertBefore(element, include)
+    }
+    sheet.removeChild(include)
+  }
+  return doc
 }
 
-function topLevel(stylesheet: string): string {
-  return stylesheet
-    .replace(/<\?xml[^>]*\?>/, '')
-    .replace(/^[\s\S]*?<xsl:(?:transform|stylesheet)\b[^>]*>/, '')
-    .replace(/<\/xsl:(?:transform|stylesheet)>\s*$/, '')
+function isXslt(localName: string) {
+  return (node: XNode) => node.localName === localName && node.namespaceUri === XSLT_NS
+}
+
+function stylesheetElement(doc: XNode, name: string): XNode {
+  const sheet = children(doc).find((n) => isXslt('transform')(n) || isXslt('stylesheet')(n))
+  if (!sheet) throw new Error(`rule file ${name} is no XSLT stylesheet`)
+  return sheet
+}
+
+function namespaceDeclarations(element: XNode): [string, string][] {
+  return element.childNodes
+    .filter((n) => n.nodeType === ATTRIBUTE && /^xmlns(:|$)/.test(n.nodeName))
+    .map((n) => [n.nodeName, String(n.nodeValue)])
 }
 
 /**

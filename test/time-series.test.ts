@@ -145,5 +145,10 @@ test('finds the time nearest an instant', () => {
   const times = ['2025-11-17T06:00:00Z', '2025-11-17T06:15:00Z', '2025-11-17T06:30:00Z']
   assert.equal(nearestTime(times, Date.parse('2025-11-17T06:20:00Z')), 1)
   assert.equal(nearestTime(times, Date.parse('2025-11-18T00:00:00Z')), 2)
+  assert.equal(
+    nearestTime(['20251117T060000Z', '20251117T061500Z'], Date.parse('2025-11-17T06:14:00Z')),
+    1,
+    'ISO 8601 basic format'
+  )
   assert.equal(nearestTime(times, 0), 0)
 })
