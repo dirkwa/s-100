@@ -14,14 +14,14 @@ export interface S102Grid {
   rows: number
   /** Metres below the vertical datum, row by row from the south; NaN where there is no data. */
   depth: Float32Array
-  /** Metres; NaN where unknown. */
+  /** Metres; NaN where unknown, everywhere in a file without uncertainty (it is optional). */
   uncertainty: Float32Array
 }
 
 export interface S102Dataset {
   productSpecification: string
   issueDate: string
-  /** The S-100 vertical datum code (12 is LAT). */
+  /** The S-100 vertical datum code (23 is LAT, 12 mean lower low water). */
   verticalDatum: number
   grids: S102Grid[]
 }
@@ -69,12 +69,22 @@ function grid(module: H5Module, instance: Group, fill: Fills): S102Grid {
   if (!values || values.metadata.total_size !== columns * rows) {
     throw new Error(`S-102 grid: expected ${String(columns * rows)} nodes`)
   }
-  const { depth, uncertainty } = readMembers(module, values, {
-    depth: 'f32',
-    uncertainty: 'f32'
-  })
+  const hasUncertainty = values.metadata.compound_type?.members.some(
+    (m) => m.name === 'uncertainty'
+  )
+  let depth: Float32Array
+  let uncertainty: Float32Array
+  if (hasUncertainty) {
+    ;({ depth, uncertainty } = readMembers(module, values, {
+      depth: 'f32',
+      uncertainty: 'f32'
+    }))
+    fillToNaN(uncertainty, fill.uncertainty)
+  } else {
+    ;({ depth } = readMembers(module, values, { depth: 'f32' }))
+    uncertainty = new Float32Array(depth.length).fill(NaN)
+  }
   fillToNaN(depth, fill.depth)
-  fillToNaN(uncertainty, fill.uncertainty)
   return {
     bounds: [
       a('westBoundLongitude'),

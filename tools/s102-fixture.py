@@ -1,5 +1,7 @@
 """Writes test/data/s102/sample.h5: a made-up S-102 3.0 dataset, 4 x 3 nodes,
-and other-fill.h5, the same with fill values other than the default.
+other-fill.h5, the same with fill values other than the default, and
+depth-only.h5, the same without the optional uncertainty (as GDAL writes a
+single band).
 
 python3 tools/s102-fixture.py (needs h5py and numpy)
 """
@@ -8,14 +10,13 @@ import h5py
 import numpy as np
 
 DEFAULT_FILL = 1000000.0
-NODE = np.dtype([("depth", "<f4"), ("uncertainty", "<f4")])
 
 
 def strings(values):
     return np.array(values, dtype=h5py.string_dtype())
 
 
-def write(path, depth_fill, uncertainty_fill):
+def write(path, depth_fill, uncertainty_fill, uncertainty=True):
     with h5py.File(path, "w") as f:
         f.attrs["productSpecification"] = "INT.IHO.S-102.3.0.0"
         f.attrs["issueDate"] = "20260101"
@@ -29,10 +30,10 @@ def write(path, depth_fill, uncertainty_fill):
         group_f = f.create_group("Group_F")
         info = np.dtype([(n, h5py.string_dtype()) for n in (
             "code", "name", "uom.name", "fillValue", "datatype", "lower", "upper", "closure")])
-        group_f.create_dataset("BathymetryCoverage", data=np.array([
-            ("depth", "Depth", "metres", str(int(depth_fill)), "H5T_FLOAT", "-12000", "12000", "closedInterval"),
-            ("uncertainty", "Uncertainty", "metres", str(int(uncertainty_fill)), "H5T_FLOAT", "0", "12000", "geSemiInterval"),
-        ], dtype=info))
+        rows = [("depth", "Depth", "metres", str(int(depth_fill)), "H5T_FLOAT", "-12000", "12000", "closedInterval")]
+        if uncertainty:
+            rows.append(("uncertainty", "Uncertainty", "metres", str(int(uncertainty_fill)), "H5T_FLOAT", "0", "12000", "geSemiInterval"))
+        group_f.create_dataset("BathymetryCoverage", data=np.array(rows, dtype=info))
 
         coverage = f.create_group("BathymetryCoverage")
         coverage.attrs["numInstances"] = np.uint8(1)
@@ -51,11 +52,14 @@ def write(path, depth_fill, uncertainty_fill):
 
         # Rows run north from the origin, columns east; one node has no data.
         depth = np.array([[1.5, 2.0, 2.5, 3.0], [4.0, depth_fill, 5.0, 5.5], [6.0, 7.0, 8.0, 9.0]], "<f4")
-        values = np.zeros((3, 4), NODE)
+        members = [("depth", "<f4")] + ([("uncertainty", "<f4")] if uncertainty else [])
+        values = np.zeros((3, 4), np.dtype(members))
         values["depth"] = depth
-        values["uncertainty"] = np.where(depth == depth_fill, uncertainty_fill, 0.5)
+        if uncertainty:
+            values["uncertainty"] = np.where(depth == depth_fill, uncertainty_fill, 0.5)
         instance.create_group("Group_001").create_dataset("values", data=values)
 
 
 write("test/data/s102/sample.h5", DEFAULT_FILL, DEFAULT_FILL)
 write("test/data/s102/other-fill.h5", -9999.0, 99.0)
+write("test/data/s102/depth-only.h5", DEFAULT_FILL, DEFAULT_FILL, uncertainty=False)
