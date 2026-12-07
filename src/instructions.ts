@@ -42,14 +42,27 @@ export type IntervalClosure =
   | 'ltSemiInterval'
   | 'leSemiInterval'
 
-/** A coverage value range and its colour, from `LookupEntry` and the `CoverageColor` before it. */
+/** A coverage value range and its colour (`LookupEntry` and the `CoverageColor` before it) or its symbol. */
 export interface CoverageLookup {
   label: string
   lower?: number
   upper?: number
   closure: IntervalClosure
-  color: string
-  transparency: number
+  color?: string
+  transparency?: number
+  symbol?: CoverageSymbol
+}
+
+/** A symbol drawn at each node a lookup entry covers (S-100 Part 9 coverage symbols). */
+export interface CoverageSymbol {
+  reference: string
+  /** The attribute whose value, times `rotationFactor`, turns the symbol clockwise from north. */
+  rotationAttribute?: string
+  rotationFactor: number
+  /** The attribute whose value, times `scaleFactor`, scales the symbol; without it, `defaultScaleFactor`. */
+  scaleAttribute?: string
+  scaleFactor: number
+  defaultScaleFactor: number
 }
 
 /** Angles are true bearings in degrees, a negative extent anticlockwise; lengths are metres on the ground when `geographic`, else millimetres on the screen. */

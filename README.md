@@ -45,7 +45,16 @@ Not for navigation.
   S-111 surface currents (speed and direction), on a regular grid or at
   listed positions, with the time of each step. A dataset holds days of
   them, so `openS104`/`openS111` read one time at a time (`read(index)`)
-  and must be `close`d.
+  and must be `close`d. `src/coverage.ts` places a node (`nodePosition`)
+  and finds the time step nearest an instant (`nearestTime`) without
+  loading HDF5.
+- `src/xslt.ts`: runs an XSLT portrayal catalogue (the S-104 and S-111
+  catalogues are written so) unchanged, with
+  [xslt-processor](https://github.com/DesignLiquido/xslt-processor), and
+  reads the display list it writes into the same drawing items as the Lua
+  rules give: S-111 arrows as coverage symbols (`coverageSymbol` in
+  `src/coverage-fill.ts` picks each node's symbol, rotation and scale),
+  S-104 heights as text. About 20 ms per run in Node.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 

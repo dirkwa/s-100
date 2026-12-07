@@ -188,7 +188,8 @@ export class Stylist {
     return hex + a
   }
 
-  private icon(name: string) {
+  /** A catalogue symbol in this palette's colours: an SVG data URL, its pivot as a fraction of its size, and its size in pixels. */
+  icon(name: string) {
     let ic = this.icons.get(name)
     if (ic) return ic
     const svg = this.cat.symbols[name]

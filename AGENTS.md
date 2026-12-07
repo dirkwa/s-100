@@ -2,8 +2,8 @@
 
 A reader for IHO S-100 datasets and the IHO portrayal that draws them, for
 Signal K chart provider plugins (the reader) and chart plotters such as
-Freeboard-SK (the portrayal). Today it covers S-101 ENCs and reads S-102,
-S-104 and S-111. Not for
+Freeboard-SK (the portrayal). Today it covers S-101 ENCs and S-102, S-104
+and S-111. Not for
 navigation.
 
 ## Module map (`src/`)
@@ -34,12 +34,19 @@ navigation.
   h5wasm's own reading makes an array per record.
 - `s102.ts` — S-102 depth grids.
 - `coverage-fill.ts` — a coverage as an RGBA image from the coverage
-  instructions a catalogue's rules emit (S-102 depth shades and the like).
+  instructions a catalogue's rules emit (S-102 depth shades and the like),
+  or the symbol a node gets (S-111 arrows).
 - `depth.ts` — an S-102 grid's extent and its depth contours (marching
   squares) as lon/lat lines.
+- `xslt.ts` — runs an XSLT portrayal catalogue (S-104, S-111) and reads
+  its display list into drawing items; `xsl:include`s are resolved from the
+  packed rules.
 - `time-series.ts` — time series coverages on a grid or at positions, read
   a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
   currents) are built on it.
+- `coverage.ts` — where those values lie and when, without HDF5: each
+  node's position and the time nearest an instant, for pages that get the
+  values from a worker.
 - `demo/` — a page that loads a cell, portrays it and shows timings.
 - `tools/` — the demo's catalogue (`build-assets.ts`), the
   Playwright benchmark (`bench.ts`) and the made-up HDF5 test files
