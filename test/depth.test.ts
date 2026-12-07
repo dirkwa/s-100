@@ -1,10 +1,8 @@
-// Depth shades and contours of an S-102 grid.
+// Where an S-102 grid lies, and its depth contours.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { depthContour, depthImage, depthShade, gridExtent } from '../src/depth.ts'
+import { depthContour, gridExtent } from '../src/depth.ts'
 import type { S102Grid } from '../src/s102.ts'
-
-const contours = { shallow: 2, safety: 5, deep: 10 }
 
 /** A grid from rows listed north first, as one reads them. */
 function grid(northFirst: number[][]): S102Grid {
@@ -21,41 +19,6 @@ function grid(northFirst: number[][]): S102Grid {
     uncertainty: new Float32Array(depth.length)
   }
 }
-
-test('shades depths as S-52 does, with four shades or two', () => {
-  assert.deepEqual(
-    [-0.5, 1, 3, 7, 20].map((d) => depthShade(d, contours)),
-    ['DEPIT', 'DEPVS', 'DEPMS', 'DEPMD', 'DEPDW']
-  )
-  assert.deepEqual(
-    [-0.5, 3, 7].map((d) => depthShade(d, contours, true)),
-    ['DEPIT', 'DEPVS', 'DEPDW']
-  )
-  assert.equal(depthShade(5, contours), 'DEPMD', 'the safety contour itself is safe')
-})
-
-test('draws one pixel per node, north up, without data transparent', () => {
-  const palette = {
-    DEPIT: '#000001',
-    DEPVS: '#000002',
-    DEPMS: '#000003',
-    DEPMD: '#000004',
-    DEPDW: '#000005'
-  }
-  const image = depthImage(
-    grid([
-      [1, NaN],
-      [20, -1]
-    ]),
-    contours,
-    palette
-  )
-  assert.deepEqual([image.width, image.height], [2, 2])
-  assert.deepEqual(Array.from(image.data), [0, 0, 2, 255, 0, 0, 0, 0, 0, 0, 5, 255, 0, 0, 1, 255])
-  const css = depthImage(grid([[1]]), contours, { ...palette, DEPVS: 'RGBA(1, 2, 3,1)' })
-  assert.deepEqual(Array.from(css.data), [1, 2, 3, 255])
-  assert.throws(() => depthImage(grid([[1]]), contours, { DEPIT: 'red' }), /DEPIT/)
-})
 
 test('puts the grid in the cells around its nodes', () => {
   assert.deepEqual(
@@ -112,13 +75,55 @@ test('traces an open contour across the grid and stops at missing data', () => {
   assert.equal(broken.length, 0)
 })
 
-test('separates the shallow corners of a saddle whose centre is deep', () => {
-  const lines = depthContour(
-    grid([
-      [1, 9],
-      [9, 1]
-    ]),
-    6
+const sorted = (lines: [number, number][][]) =>
+  lines.map((l) => l.map(([x, y]) => `${String(x)},${String(y)}`).sort()).sort()
+
+test('pairs the edges of a saddle by its centre', () => {
+  // Shallow corners bottom-left and top-right, centre 5.
+  const saddle = grid([
+    [9, 1],
+    [1, 9]
+  ])
+  assert.deepEqual(
+    sorted(depthContour(saddle, 4)),
+    [
+      ['0,0.375', '0.375,0'],
+      ['0.625,1', '1,0.625']
+    ],
+    'deep centre: each shallow corner cut off alone'
   )
-  assert.equal(lines.length, 2)
+  assert.deepEqual(
+    sorted(depthContour(saddle, 6)),
+    [
+      ['0,0.625', '0.375,1'],
+      ['0.625,0', '1,0.375']
+    ],
+    'shallow centre: the deep corners cut off'
+  )
+})
+
+test('joins a contour through nodes on the level once', () => {
+  const ridge = depthContour(
+    grid([
+      [0, 0],
+      [1, 1],
+      [0, 0]
+    ]),
+    1
+  )
+  assert.deepEqual(ridge, [
+    [
+      [0, 1],
+      [1, 1]
+    ]
+  ])
+  const peak = depthContour(
+    grid([
+      [1, 1, 1],
+      [1, 5, 1],
+      [1, 1, 1]
+    ]),
+    5
+  )
+  assert.deepEqual(peak, [], 'a single node on the level is no line')
 })

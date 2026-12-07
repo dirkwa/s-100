@@ -64,7 +64,7 @@ export class Portrayer {
     const cps = params
       .map(
         (p) =>
-          `PortrayalCreateContextParameter('${p.name}','${p.type}','${p.value.replace(/'/g, "\\'")}')`
+          `PortrayalCreateContextParameter('${p.name}','${luaParameterType(p.type)}','${p.value.replace(/'/g, "\\'")}')`
       )
       .join(',')
     const t1 = performance.now()
@@ -84,4 +84,14 @@ export class Portrayer {
       ms: { load: t1 - t0, portray: t2 - t1 }
     }
   }
+}
+
+/**
+ * A catalogue's parameter type (Part 9, `Boolean`, `Double`, `String`) as
+ * the Lua portrayal API takes it (Part 9a, `boolean`, `real`, `text`); not
+ * every catalogue's API converts it itself.
+ */
+export function luaParameterType(type: string): string {
+  const lower = type.toLowerCase()
+  return lower === 'double' ? 'real' : lower === 'string' ? 'text' : lower
 }

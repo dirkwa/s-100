@@ -1,87 +1,13 @@
-// An S-102 depth grid drawn the way S-52 shades depth areas, and its depth
-// contours, so a plotter can show the grid with the mariner's own safety
-// contour and redraw both when it changes.
+// Where an S-102 grid lies and its depth contours, so a plotter can draw the
+// mariner's safety contour from the grid and redraw it when it changes. The
+// grid's colours come from the S-102 portrayal (`coverage-fill.ts`).
 import type { S102Grid } from './s102.ts'
-
-/** The mariner's depths, in metres, as S-52 uses them for depth shades. */
-export interface DepthContours {
-  shallow: number
-  safety: number
-  deep: number
-}
-
-/** The S-52 colour tokens of the depth shades, from drying to deep water. */
-export const DEPTH_SHADES = ['DEPIT', 'DEPVS', 'DEPMS', 'DEPMD', 'DEPDW'] as const
-export type DepthShade = (typeof DEPTH_SHADES)[number]
-
-/**
- * The shade of a depth (metres below the datum; negative dries). With two
- * shades only, water is shallow or deep at the safety contour.
- */
-export function depthShade(depth: number, c: DepthContours, twoShades = false): DepthShade {
-  if (depth < 0) return 'DEPIT'
-  if (twoShades) return depth < c.safety ? 'DEPVS' : 'DEPDW'
-  if (depth < c.shallow) return 'DEPVS'
-  if (depth < c.safety) return 'DEPMS'
-  if (depth < c.deep) return 'DEPMD'
-  return 'DEPDW'
-}
 
 /** West, south, east, north in degrees, around the grid's cells: each node is a cell's centre. */
 export function gridExtent(grid: S102Grid): [number, number, number, number] {
   const [lon, lat] = grid.origin
   const [dx, dy] = grid.spacing
   return [lon - dx / 2, lat - dy / 2, lon + (grid.columns - 0.5) * dx, lat + (grid.rows - 0.5) * dy]
-}
-
-export interface DepthImage {
-  width: number
-  height: number
-  /** RGBA, row by row from the north; nodes without data are transparent. */
-  data: Uint8ClampedArray<ArrayBuffer>
-}
-
-const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i
-const RGB = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,[^)]*)?\)$/i
-
-function rgb(colour: string | undefined, token: string): [number, number, number] {
-  const hex = colour ? HEX.exec(colour) : null
-  if (hex) return [parseInt(hex[1], 16), parseInt(hex[2], 16), parseInt(hex[3], 16)]
-  const css = colour ? RGB.exec(colour) : null
-  if (css) return [Number(css[1]), Number(css[2]), Number(css[3])]
-  throw new Error(`depth shade ${token}: no #rrggbb or rgb() colour`)
-}
-
-/**
- * The grid as an image, one pixel per node, in the shades' colours of a
- * palette (`Catalogue.palettes[name]`, or any colours as #rrggbb or rgb()).
- */
-export function depthImage(
-  grid: S102Grid,
-  contours: DepthContours,
-  palette: Partial<Record<string, string>>,
-  twoShades = false
-): DepthImage {
-  const colours = Object.fromEntries(DEPTH_SHADES.map((t) => [t, rgb(palette[t], t)])) as Record<
-    DepthShade,
-    [number, number, number]
-  >
-  const { columns: width, rows: height, depth } = grid
-  const data = new Uint8ClampedArray(width * height * 4)
-  for (let y = 0; y < height; y++) {
-    const row = height - 1 - y
-    for (let x = 0; x < width; x++) {
-      const d = depth[row * width + x]
-      if (Number.isNaN(d)) continue
-      const [r, g, b] = colours[depthShade(d, contours, twoShades)]
-      const at = (y * width + x) * 4
-      data[at] = r
-      data[at + 1] = g
-      data[at + 2] = b
-      data[at + 3] = 255
-    }
-  }
-  return { width, height, data }
 }
 
 type Edge = 'bottom' | 'right' | 'top' | 'left'
@@ -120,6 +46,7 @@ export function depthContour(grid: S102Grid, level: number): [number, number][][
   const at = (r: number, c: number) => depth[r * columns + c]
   const points = new Map<string, [number, number]>()
   const segments: [string, string][] = []
+  const seen = new Set<string>()
 
   const edgePoint = (r: number, c: number, edge: Edge): string => {
     // Each edge by its lower-left node, so the cells on both sides name it alike.
@@ -131,10 +58,18 @@ export function depthContour(grid: S102Grid, level: number): [number, number][][
           : edge === 'left'
             ? [r, c, r + 1, c]
             : [r, c + 1, r + 1, c + 1]
+    const a = at(r0, c0)
+    const b = at(r1, c1)
+    // A crossing on a node is that node's, whichever edge reaches it, so the lines through it join.
+    if (a === level || b === level) {
+      const [nr, nc] = a === level ? [r0, c0] : [r1, c1]
+      const key = `${String(nr)},${String(nc)}`
+      if (!points.has(key)) points.set(key, [lon0 + nc * dx, lat0 + nr * dy])
+      return key
+    }
     const key = `${String(r0)},${String(c0)},${r0 === r1 ? 'h' : 'v'}`
     if (!points.has(key)) {
-      const a = at(r0, c0)
-      const t = (level - a) / (at(r1, c1) - a)
+      const t = (level - a) / (b - a)
       points.set(key, [lon0 + (c0 + t * (c1 - c0)) * dx, lat0 + (r0 + t * (r1 - r0)) * dy])
     }
     return key
@@ -165,7 +100,14 @@ export function depthContour(grid: S102Grid, level: number): [number, number][][
             ]
       }
       for (const [a, b] of pairs) {
-        segments.push([edgePoint(r, c, a), edgePoint(r, c, b)])
+        const p = edgePoint(r, c, a)
+        const q = edgePoint(r, c, b)
+        const pair = p < q ? `${p}|${q}` : `${q}|${p}`
+        // Two cells share a segment along their common edge when its nodes lie on the level.
+        if (p !== q && !seen.has(pair)) {
+          seen.add(pair)
+          segments.push([p, q])
+        }
       }
     }
   }
@@ -176,7 +118,11 @@ export function depthContour(grid: S102Grid, level: number): [number, number][][
 function chain(segments: [string, string][], points: Map<string, [number, number]>) {
   const byPoint = new Map<string, number[]>()
   segments.forEach(([a, b], i) => {
-    for (const p of [a, b]) byPoint.set(p, [...(byPoint.get(p) ?? []), i])
+    for (const p of [a, b]) {
+      const list = byPoint.get(p)
+      if (list) list.push(i)
+      else byPoint.set(p, [i])
+    }
   })
   const used = new Uint8Array(segments.length)
   const next = (p: string): string | undefined => {
