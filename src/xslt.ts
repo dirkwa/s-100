@@ -98,10 +98,17 @@ function included(
         if (!element.hasAttribute(declaration)) element.setAttribute(declaration, uri)
       }
       sheet.insertBefore(element, include)
+      rehome(element, doc)
     }
     sheet.removeChild(include)
   }
   return doc
+}
+
+/** Moving a node leaves its subtree's document behind; the processor finds templates through it. */
+function rehome(node: XNode, doc: XDocument): void {
+  node.ownerDocument = doc
+  for (const child of node.childNodes) rehome(child, doc)
 }
 
 function isXslt(localName: string) {

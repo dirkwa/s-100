@@ -154,6 +154,34 @@ test('includes in either quote style, with the namespaces of the file included',
   )
 })
 
+test('dispatches between templates of the files included', async () => {
+  const rules = {
+    'main.xsl': `<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+  <xsl:include href="Level.xsl"/>
+  <xsl:include href="Height.xsl"/>
+  <xsl:template match="/"><displayList><xsl:apply-templates select="Dataset/Features/*"/></displayList></xsl:template>
+</xsl:transform>`,
+    'Level.xsl': `<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+  <xsl:template match="Level"><xsl:apply-templates select="height"/></xsl:template>
+</xsl:transform>`,
+    'Height.xsl': `<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+  <xsl:template match="height">
+    <textInstruction>
+      <featureReference><xsl:value-of select="../@id"/></featureReference>
+      <textPoint><element><text><xsl:value-of select="."/></text></element></textPoint>
+    </textInstruction>
+  </xsl:template>
+</xsl:transform>`
+  }
+  const items = await new XsltPortrayer(rules).portray(
+    xsltDataset([{ id: '4', code: 'Level', primitive: 'Point', attributes: { height: 1.5 } }])
+  )
+  assert.deepEqual(
+    items.get('4')?.map((item) => item.text),
+    ['1.5']
+  )
+})
+
 test('refuses an include that binds a prefix the stylesheet binds otherwise', () => {
   assert.throws(
     () =>
