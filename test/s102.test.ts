@@ -34,6 +34,14 @@ test("takes each value's fill from the feature information", async () => {
   assert.equal(g.uncertainty[4], 0.5)
 })
 
+test('reads a file without the optional uncertainty, as GDAL writes one band', async () => {
+  const [g] = (await readS102(fixture('depth-only.h5'))).grids
+  assert.deepEqual(Array.from(g.depth.subarray(0, 4)), [1.5, 2, 2.5, 3])
+  assert.ok(Number.isNaN(g.depth[5]))
+  assert.equal(g.uncertainty.length, g.depth.length)
+  assert.ok(g.uncertainty.every(Number.isNaN))
+})
+
 test('reads one dataset after another', async () => {
   const [a, b] = await Promise.all([readS102(SAMPLE), readS102(SAMPLE)])
   assert.deepEqual(Array.from(a.grids[0].depth), Array.from(b.grids[0].depth))
