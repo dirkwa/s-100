@@ -137,22 +137,32 @@ test('includes in either quote style, with the namespaces of the file included',
   <xsl:template match="/"><displayList><xsl:apply-templates select="Dataset/Features/*"/></displayList></xsl:template>
 </xsl:transform>`,
     'Feature.xsl': `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:test" version="1.0">
-  <xsl:template match="Level[@primitive='Point']">
-    <xsl:variable name="kind" select="'p:label'"/>
-    <p:textInstruction><featureReference><xsl:value-of select="@id"/></featureReference></p:textInstruction>
+  <xsl:template match="p:Level[@primitive='Point']">
     <textInstruction>
       <featureReference><xsl:value-of select="@id"/></featureReference>
-      <textPoint><element><text>x</text></element></textPoint>
+      <textPoint><element><text><xsl:value-of select="p:height"/></text></element></textPoint>
     </textInstruction>
   </xsl:template>
 </xsl:stylesheet>`
   }
   const items = await new XsltPortrayer(rules).portray(
-    xsltDataset([{ id: '9', code: 'Level', primitive: 'Point' }])
+    '<Dataset><Features><q:Level xmlns:q="urn:test" id="9" primitive="Point"><q:height>2.5</q:height></q:Level></Features></Dataset>'
   )
   assert.deepEqual(
     items.get('9')?.map((item) => item.text),
-    ['x']
+    ['2.5']
+  )
+})
+
+test('refuses an include that binds a prefix the stylesheet binds otherwise', () => {
+  assert.throws(
+    () =>
+      new XsltPortrayer({
+        'main.xsl':
+          '<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:a"><xsl:include href="b.xsl"/></xsl:transform>',
+        'b.xsl': '<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:b"/>'
+      }),
+    /binds xmlns:p/
   )
 })
 

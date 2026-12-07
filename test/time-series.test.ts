@@ -83,6 +83,8 @@ test('refuses another product or no HDF5 at all', async () => {
 test('turns S-100 time points into ISO 8601', () => {
   assert.equal(isoTime('20251117T061500Z'), '2025-11-17T06:15:00Z')
   assert.equal(isoTime('2025-11-17'), '2025-11-17')
+  assert.equal(isoTime('20251117T061500-0330'), '2025-11-17T06:15:00-03:30')
+  assert.equal(isoTime('20251117T061500'), '2025-11-17T06:15:00Z')
 })
 
 test('orders times by their instant and keeps an instance its own vertical datum', async () => {
@@ -149,6 +151,14 @@ test('finds the time nearest an instant', () => {
     nearestTime(['20251117T060000Z', '20251117T061500Z'], Date.parse('2025-11-17T06:14:00Z')),
     1,
     'ISO 8601 basic format'
+  )
+  assert.equal(
+    nearestTime(
+      ['20251117T060000+0000', '20251117T071500+0100'],
+      Date.parse('2025-11-17T06:14:00Z')
+    ),
+    1,
+    'basic format with an offset'
   )
   assert.equal(nearestTime(times, 0), 0)
 })

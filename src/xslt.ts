@@ -84,6 +84,15 @@ function included(
     if (href === undefined) throw new Error(`an xsl:include in ${name} names no file`)
     const from = stylesheetElement(included(parser, rules, href, inner), href)
     const bindings = namespaceDeclarations(from)
+    // The processor resolves prefixes in patterns and expressions from the
+    // main stylesheet's element, so the bindings go there too.
+    for (const [declaration, uri] of bindings) {
+      const bound: unknown = sheet.getAttributeValue(declaration)
+      if (bound === undefined || bound === null) sheet.setAttribute(declaration, uri)
+      else if (bound !== uri) {
+        throw new Error(`${href} binds ${declaration} to ${uri}, ${name} to ${String(bound)}`)
+      }
+    }
     for (const element of children(from)) {
       for (const [declaration, uri] of bindings) {
         if (!element.hasAttribute(declaration)) element.setAttribute(declaration, uri)
