@@ -370,6 +370,9 @@ export class Stylist {
               height: ic.size[1],
               rotation: ((item.rotation ?? 0) * Math.PI) / 180,
               rotateWithView: false,
+              // A layer that declutters its text must still draw every
+              // symbol: S-52 never drops a buoy or a rock for space.
+              declutterMode: 'none',
               displacement: [
                 (item.offset?.[0] ?? 0) * PX_PER_MM,
                 (item.offset?.[1] ?? 0) * PX_PER_MM
