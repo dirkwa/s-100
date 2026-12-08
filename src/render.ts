@@ -42,6 +42,18 @@ export interface Catalogue {
   context: { name: string; type: string; value: string }[]
   fcLua: string
   hostLua: string
+  /** Missing in catalogues packed by releases before 0.3.0. */
+  names?: CatalogueNames
+}
+
+/** The feature catalogue's names, for showing a feature to a person. */
+export interface CatalogueNames {
+  /** Feature and information types by code. */
+  types: Record<string, string>
+  /** Simple and complex attributes by code. */
+  attributes: Record<string, string>
+  /** Listed value labels: attribute code, then value code. */
+  values: Record<string, Record<string, string>>
 }
 
 function toOl(g: Geom): Geometry {

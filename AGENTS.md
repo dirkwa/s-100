@@ -21,7 +21,8 @@ navigation.
   `lua/host.lua` answers the catalogue's `Host*` calls from those tables.
 - `catalogue.ts` — packs a portrayal catalogue (the files its
   `portrayal_catalogue.xml` lists) and the feature catalogue into the one
-  object the portrayal and `render.ts` read; runs in Node and the browser.
+  object the portrayal and `render.ts` read, with the feature catalogue's
+  names for showing a feature to a person; runs in Node and the browser.
 - `instructions.ts` — parses the drawing instructions the rules emit.
 - `geometry.ts` — feature geometry in lon/lat from the spatial records.
 - `render.ts` — drawing instructions as OpenLayers features and styles:
