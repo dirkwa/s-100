@@ -1,7 +1,12 @@
 // Packing a portrayal and feature catalogue, on made-up files in the layout of S-100 Part 9.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildCatalogue, catalogueFiles, featureCatalogue } from '../src/catalogue.ts'
+import {
+  buildCatalogue,
+  catalogueFiles,
+  catalogueNames,
+  featureCatalogue
+} from '../src/catalogue.ts'
 
 const entry = (tag: string, file: string, type: string) =>
   `<${tag}><fileName>${file}</fileName><fileType>${type}</fileType><fileFormat>X</fileFormat></${tag}>`
@@ -40,10 +45,15 @@ const FILES: Partial<Record<string, string>> = {
 const FEATURES = `<S100FC:S100_FC_FeatureCatalogue xmlns:S100FC="fc" xmlns:S100Base="b">
   <S100FC:S100_FC_SimpleAttributes>
     <S100FC:S100_FC_SimpleAttribute><S100FC:code>depthRangeMinimumValue</S100FC:code><S100FC:valueType>real</S100FC:valueType></S100FC:S100_FC_SimpleAttribute>
-    <S100FC:S100_FC_SimpleAttribute><S100FC:code>colour</S100FC:code><S100FC:valueType>enumeration</S100FC:valueType></S100FC:S100_FC_SimpleAttribute>
+    <S100FC:S100_FC_SimpleAttribute><S100FC:name>Colour</S100FC:name><S100FC:code>colour</S100FC:code><S100FC:valueType>enumeration</S100FC:valueType>
+      <S100FC:listedValues>
+        <S100FC:listedValue><S100FC:label>White</S100FC:label><S100FC:definition>The colour of snow.</S100FC:definition><S100FC:code>1</S100FC:code></S100FC:listedValue>
+        <S100FC:listedValue><S100FC:label>Black</S100FC:label><S100FC:code>2</S100FC:code></S100FC:listedValue>
+      </S100FC:listedValues>
+    </S100FC:S100_FC_SimpleAttribute>
   </S100FC:S100_FC_SimpleAttributes>
   <S100FC:S100_FC_ComplexAttributes>
-    <S100FC:S100_FC_ComplexAttribute><S100FC:code>featureName</S100FC:code>
+    <S100FC:S100_FC_ComplexAttribute><S100FC:name>Feature Name</S100FC:name><S100FC:code>featureName</S100FC:code>
       <S100FC:subAttributeBinding><S100FC:multiplicity><S100Base:lower>0</S100Base:lower><S100Base:upper>1</S100Base:upper></S100FC:multiplicity><S100FC:attribute ref="name"/></S100FC:subAttributeBinding>
     </S100FC:S100_FC_ComplexAttribute>
   </S100FC:S100_FC_ComplexAttributes>
@@ -53,13 +63,16 @@ const FEATURES = `<S100FC:S100_FC_FeatureCatalogue xmlns:S100FC="fc" xmlns:S100B
   </S100FC:S100_FC_Roles>
   <S100FC:S100_FC_InformationAssociations><S100FC:S100_FC_InformationAssociation><S100FC:code>additionalInformation</S100FC:code></S100FC:S100_FC_InformationAssociation></S100FC:S100_FC_InformationAssociations>
   <S100FC:S100_FC_FeatureAssociations><S100FC:S100_FC_FeatureAssociation><S100FC:code>structureEquipment</S100FC:code></S100FC:S100_FC_FeatureAssociation></S100FC:S100_FC_FeatureAssociations>
-  <S100FC:S100_FC_InformationTypes/>
+  <S100FC:S100_FC_InformationTypes>
+    <S100FC:S100_FC_InformationType><S100FC:name>Nautical Information</S100FC:name><S100FC:code>NauticalInformation</S100FC:code></S100FC:S100_FC_InformationType>
+  </S100FC:S100_FC_InformationTypes>
   <S100FC:S100_FC_FeatureTypes>
     <S100FC:S100_FC_FeatureType isAbstract="true"><S100FC:code>FeatureType</S100FC:code>
       <S100FC:attributeBinding><S100FC:multiplicity><S100Base:lower>0</S100Base:lower><S100Base:upper xsi:nil="true" infinite="true"/></S100FC:multiplicity><S100FC:attribute ref="featureName"/></S100FC:attributeBinding>
       <S100FC:attributeBinding><S100FC:multiplicity><S100Base:lower>0</S100Base:lower><S100Base:upper>1</S100Base:upper></S100FC:multiplicity><S100FC:attribute ref="colour"/></S100FC:attributeBinding>
     </S100FC:S100_FC_FeatureType>
-    <S100FC:S100_FC_FeatureType><S100FC:code>DepthArea</S100FC:code>
+    <!-- <S100FC:S100_FC_FeatureType><S100FC:name>Old</S100FC:name><S100FC:code>OldArea</S100FC:code></S100FC:S100_FC_FeatureType> -->
+    <S100FC:S100_FC_FeatureType><S100FC:name>Depth Area</S100FC:name><S100FC:code>DepthArea</S100FC:code>
       <S100FC:attributeBinding><S100FC:multiplicity><S100Base:lower>1</S100Base:lower><S100Base:upper>1</S100Base:upper></S100FC:multiplicity><S100FC:attribute ref="depthRangeMinimumValue"/></S100FC:attributeBinding>
       <S100FC:attributeBinding><S100FC:multiplicity><S100Base:lower>0</S100Base:lower><S100Base:upper>3</S100Base:upper></S100FC:multiplicity><S100FC:attribute ref="colour"/></S100FC:attributeBinding>
       <S100FC:superType>FeatureType</S100FC:superType>
@@ -94,6 +107,14 @@ test('reduces the feature catalogue to codes, value types and multiplicities', (
     depthRangeMinimumValue: 1,
     colour: 3,
     featureName: null
+  })
+})
+
+test('names the types, attributes and listed values for people', () => {
+  assert.deepEqual(catalogueNames(FEATURES), {
+    types: { DepthArea: 'Depth Area', NauticalInformation: 'Nautical Information' },
+    attributes: { colour: 'Colour', featureName: 'Feature Name' },
+    values: { colour: { '1': 'White', '2': 'Black' } }
   })
 })
 
@@ -154,4 +175,5 @@ test('packs the catalogue from whatever reads its files', async () => {
   ])
   assert.match(cat.fcLua, /DepthArea/)
   assert.equal(cat.hostLua, '-- host')
+  assert.equal(cat.names?.types.DepthArea, 'Depth Area')
 })

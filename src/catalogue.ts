@@ -1,6 +1,6 @@
 // The portrayal catalogue (S-100 Part 9) and the feature catalogue, packed into the one object the portrayal and the renderer read.
 import { catalogueToLua, type FeatureCatalogue } from './lua-data.ts'
-import type { AreaFillDef, Catalogue, LineStyleDef } from './render.ts'
+import type { AreaFillDef, Catalogue, CatalogueNames, LineStyleDef } from './render.ts'
 
 /** Where Part 9 keeps each file type, relative to `portrayal_catalogue.xml`. */
 const FOLDERS: Partial<Record<string, string>> = {
@@ -91,7 +91,8 @@ export async function buildCatalogue(sources: CatalogueSources): Promise<Catalog
     areaFills,
     context: contextParameters(pc),
     fcLua: catalogueToLua(featureCatalogue(sources.featureCatalogue)),
-    hostLua: sources.hostLua
+    hostLua: sources.hostLua,
+    names: catalogueNames(sources.featureCatalogue)
   }
 }
 
@@ -179,6 +180,14 @@ function contextParameters(pc: string): Catalogue['context'] {
 // The feature catalogue's elements carry an `S100FC:` or similar prefix, or none.
 const P = '(?:[\\w-]+:)?'
 
+// Commented-out definitions must not count; CDATA sections are kept whole.
+function withoutComments(source: string): string {
+  return source.replace(
+    /(<!\[CDATA\[[\s\S]*?\]\]>)|<!--[\s\S]*?-->/g,
+    (m, cdata?: string) => cdata ?? ''
+  )
+}
+
 function elements(xml: string, name: string): string[] {
   return [
     ...xml.matchAll(new RegExp(`<${P}${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${P}${name}>`, 'g'))
@@ -234,12 +243,36 @@ function bindings(xml: string, binding: string): Record<string, number | null> {
 }
 
 /** What the portrayal host needs of the feature catalogue. */
+/** The names the feature catalogue gives its types, attributes and listed values. */
+export function catalogueNames(source: string): CatalogueNames {
+  const xml = withoutComments(source)
+  const names: CatalogueNames = { types: {}, attributes: {}, values: {} }
+  const named = (element: string, into: Record<string, string>) => {
+    for (const e of elements(xml, element)) {
+      const code = text(e, 'code')
+      const name = text(e, 'name')
+      if (code && name) into[code] = name
+    }
+  }
+  named('S100_FC_FeatureType', names.types)
+  named('S100_FC_InformationType', names.types)
+  named('S100_FC_SimpleAttribute', names.attributes)
+  named('S100_FC_ComplexAttribute', names.attributes)
+  for (const a of elements(xml, 'S100_FC_SimpleAttribute')) {
+    const code = text(a, 'code')
+    const labels: Record<string, string> = {}
+    for (const v of elements(a, 'listedValue')) {
+      const value = text(v, 'code')
+      const label = text(v, 'label')
+      if (value && label) labels[value] = label
+    }
+    if (code && Object.keys(labels).length) names.values[code] = labels
+  }
+  return names
+}
+
 export function featureCatalogue(source: string): FeatureCatalogue {
-  // Commented-out definitions must not count; CDATA sections are kept whole.
-  const xml = source.replace(
-    /(<!\[CDATA\[[\s\S]*?\]\]>)|<!--[\s\S]*?-->/g,
-    (m, cdata?: string) => cdata ?? ''
-  )
+  const xml = withoutComments(source)
   const fc: FeatureCatalogue = {
     simple: {},
     complex: {},
