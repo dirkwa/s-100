@@ -34,7 +34,9 @@ export class Portrayer {
     for (const [name, src] of Object.entries(this.files.rules))
       await this.factory.mountFile(`/rules/${name}`, src)
     this.engine = await this.factory.createEngine({ injectObjects: false, enableProxy: false })
-    await this.engine.doString(`package.path = '/rules/?.lua'`)
+    await this.engine.doString(
+      `package.path = '/rules/?.lua' BASE_MODULES = {} for name in pairs(package.loaded) do BASE_MODULES[name] = true end`
+    )
     await this.engine.doString(this.files.host)
   }
 
@@ -48,7 +50,12 @@ export class Portrayer {
     const t0 = performance.now()
     await lua.doString(catalogueLua)
     await lua.doString(datasetLua)
-    await lua.doString(`typeInfo = nil require 'main'`)
+    // The catalogue's modules cache features by id (PortrayalAPI.lua's
+    // featureCache), and ids repeat between datasets: loading them afresh
+    // keeps one dataset's features out of the next one's portrayal.
+    await lua.doString(
+      `for name in pairs(package.loaded) do if not BASE_MODULES[name] then package.loaded[name] = nil end end typeInfo = nil require 'main'`
+    )
     const load = performance.now() - t0
     const r = await this.rerun(params)
     r.ms.load = load
