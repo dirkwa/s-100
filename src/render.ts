@@ -135,7 +135,12 @@ export interface ChartFeatures {
   groups: Set<number>
 }
 
-/** One OL feature per drawing item; the item rides along as property `item`. */
+/**
+ * One OL feature per drawing item; the item rides along as property `item`.
+ * The symbols a feature draws alike at points of its own (a sounding's
+ * digits, one per sounding) are one feature on a MultiPoint: a cell's
+ * soundings are otherwise hundreds of thousands of features.
+ */
 export function buildFeatures(ds: S101Dataset, instructions: Map<string, string>): ChartFeatures {
   const features: Feature[] = []
   const groups = new Set<number>()
@@ -144,17 +149,34 @@ export function buildFeatures(ds: S101Dataset, instructions: Map<string, string>
     if (!f) continue
     const g = featureGeom(ds, f.spas)
     const own = g ? toOl(g) : undefined
+    const alike = new Map<string, { item: DrawItem; points: number[][] }>()
     for (const item of parseInstructions(src)) {
+      for (const vg of item.viewingGroups) groups.add(vg)
+      if (item.kind === 'point' && item.augmentedPoint && !item.augmented) {
+        const { augmentedPoint, ...look } = item
+        const key = JSON.stringify(look)
+        const group = alike.get(key)
+        if (group) group.points.push(fromLonLat(augmentedPoint))
+        else alike.set(key, { item, points: [fromLonLat(augmentedPoint)] })
+        continue
+      }
       const geom = geometryFor(ds, item, own)
       if (!geom) continue
-      for (const vg of item.viewingGroups) groups.add(vg)
-      const of = new Feature({ geometry: geom })
-      of.set('item', item, true)
-      of.set('code', f.code, true)
-      features.push(of)
+      features.push(chartFeature(geom, item, f.code))
+    }
+    for (const { item, points } of alike.values()) {
+      const geom = points.length === 1 ? new Point(points[0]) : new MultiPoint(points)
+      features.push(chartFeature(geom, item, f.code))
     }
   }
   return { features, groups }
+}
+
+function chartFeature(geometry: Geometry, item: DrawItem, code: string): Feature {
+  const f = new Feature({ geometry })
+  f.set('item', item, true)
+  f.set('code', code, true)
+  return f
 }
 
 const TEXT_ALIGN: Record<string, CanvasTextAlign> = {
