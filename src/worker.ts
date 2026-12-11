@@ -13,6 +13,8 @@ export type WorkerRequest =
       params: ContextParameter[]
     }
   | { type: 'rerun'; params: ContextParameter[] }
+  | { type: 'parse'; bytes: Uint8Array; updates: Uint8Array[] }
+  | { type: 'release' }
 
 export type WorkerResponse =
   | { type: 'ready' }
@@ -29,25 +31,50 @@ export type WorkerResponse =
       errors: string[]
       ms: Record<string, number>
     }
+  | { type: 'parsed'; ds: S101Dataset; ms: Record<string, number> }
+  | { type: 'released' }
   | { type: 'error'; message: string }
 
-let portrayer: Portrayer | undefined
+let setup: Extract<WorkerRequest, { type: 'init' }> | undefined
+let portrayer: Promise<Portrayer> | undefined
+
+// The engine starts on the first portrayal after init or a release, so a
+// page that only parses cells (their portrayal kept) never pays for it.
+function engine(): Promise<Portrayer> {
+  if (!setup) throw new Error('init first')
+  if (!portrayer) {
+    const p = new Portrayer({ rules: setup.rules, host: setup.hostLua }, setup.wasmUri)
+    portrayer = p.init().then(() => p)
+    portrayer.catch(() => (portrayer = undefined))
+  }
+  return portrayer
+}
 
 async function handle(req: WorkerRequest): Promise<WorkerResponse> {
   switch (req.type) {
     case 'init':
-      portrayer = new Portrayer({ rules: req.rules, host: req.hostLua }, req.wasmUri)
-      await portrayer.init()
+      if (portrayer) (await portrayer.catch(() => undefined))?.close()
+      portrayer = undefined
+      setup = req
       return { type: 'ready' }
+    case 'parse': {
+      const t = performance.now()
+      const ds = readS101(req.bytes, req.updates)
+      return { type: 'parsed', ds, ms: { parse: performance.now() - t } }
+    }
+    case 'release':
+      if (portrayer) (await portrayer).close()
+      portrayer = undefined
+      return { type: 'released' }
     case 'load': {
-      if (!portrayer) throw new Error('init first')
+      const p = await engine()
       let t = performance.now()
       const ds = readS101(req.bytes, req.updates)
       const parse = performance.now() - t
       t = performance.now()
       const lua = datasetToLua(ds)
       const toLua = performance.now() - t
-      const r = await portrayer.portray(lua, req.fcLua, req.params)
+      const r = await p.portray(lua, req.fcLua, req.params)
       return {
         type: 'loaded',
         ds,
@@ -57,8 +84,7 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       }
     }
     case 'rerun': {
-      if (!portrayer) throw new Error('init first')
-      const r = await portrayer.rerun(req.params)
+      const r = await (await engine()).rerun(req.params)
       return {
         type: 'portrayed',
         instructions: r.instructions,

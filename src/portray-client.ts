@@ -67,6 +67,21 @@ export class PortrayalClient {
   rerun(params: ContextParameter[]) {
     return this.send('portrayed', { type: 'rerun', params })
   }
+
+  /** Parses a cell and its updates without portraying it, for a page that kept its portrayal. */
+  parse(bytes: Uint8Array, updates: Uint8Array[] = []) {
+    return this.send('parsed', { type: 'parse', bytes, updates }, [
+      ...new Set([bytes.buffer, ...updates.map((u) => u.buffer)])
+    ])
+  }
+
+  /**
+   * Stops the portrayal engine to give its memory back; the next portrayal
+   * starts a new one. A dataset loaded before has to be loaded again.
+   */
+  release() {
+    return this.send('released', { type: 'release' })
+  }
 }
 
 function isType<T extends WorkerResponse['type']>(
