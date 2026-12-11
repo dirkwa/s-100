@@ -55,6 +55,11 @@ navigation.
 
 ## Contracts
 
+- **Semantic versioning.** The public API is everything a consumer can
+  reach: every export of every `src/` module, `lua/host.lua`, the worker's
+  messages and the packed catalogue's shape (chart providers keep packed
+  catalogues on disk). A change that breaks any of it is a `type!` PR
+  (a major release); new exports are `feat`.
 - **The IHO catalogues stay unmodified and out of the repository.** The
   S-101 portrayal and feature catalogues are IHO material (no adaptation
   without written permission); they are read from OpenS100 or the IHO

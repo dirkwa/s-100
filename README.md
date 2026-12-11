@@ -89,6 +89,8 @@ Each module is its own entry point, `@dirkwa/s-100/<module>`
 …), built to JavaScript with type declarations;
 `@dirkwa/s-100/lua/host.lua` is the portrayal host. OpenLayers is a
 peer dependency, needed only by `render`, `geometry` and the worker client.
+Versions follow semantic versioning, so `^1.0.0` takes every release
+without a breaking change.
 
 ## Not yet
 
