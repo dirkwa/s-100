@@ -26,3 +26,27 @@ test("portrays each dataset without the last one's features of the same id", asy
   assert.equal(first.instructions.get('7'), 'buoy')
   assert.equal(second.instructions.get('7'), 'depth area')
 })
+
+// A made-up catalogue that wraps a base function on every load, as the IHO
+// catalogues' S100Scripting.lua wraps `error`, and leaves a global behind.
+const wrapping = {
+  'main.lua': `
+    local inner = tostring
+    tostring = function(v) return '<' .. inner(v) .. '>' end
+    LEFT_BEHIND = true
+    function PortrayalMain()
+      OUT[#OUT + 1] = '1\\t' .. tostring(DATA) .. ' ' .. tostring(LEFT_BEHIND_BEFORE)
+      LEFT_BEHIND_BEFORE = LEFT_BEHIND
+    end`
+}
+
+test('gives every portrayal the base functions and none of the last one’s globals', async () => {
+  const portrayer = new Portrayer({ rules: wrapping, host })
+  await portrayer.init()
+  const first = await portrayer.portray(`DATA = 'x'`, '', [])
+  const again = await portrayer.rerun([])
+  const next = await portrayer.portray(`DATA = 'y'`, '', [])
+  assert.equal(first.instructions.get('1'), '<x> <nil>')
+  assert.equal(again.instructions.get('1'), '<x> <nil>')
+  assert.equal(next.instructions.get('1'), '<y> <nil>')
+})
