@@ -73,6 +73,12 @@ export class Portrayer {
     await this.engine.doString(RESET_LUA)
   }
 
+  /** Frees the engine and its memory, which WebAssembly never gives back otherwise. */
+  close(): void {
+    this.engine?.global.close()
+    this.engine = undefined
+  }
+
   async portray(
     datasetLua: string,
     catalogueLua: string,

@@ -29,7 +29,11 @@ navigation.
   symbols per palette, line styles, area fills, text, light sectors,
   viewing groups, scale minimum.
 - `worker.ts`, `portray-client.ts` — parsing and portrayal in a web worker,
-  and the page's side of it.
+  and the page's side of it; the engine starts on the first portrayal and
+  can be released to give its memory back.
+- `portrayal-cache.ts` — a key for a cell's portrayal (its files, the
+  catalogue's rules and the context parameters) and its instructions as one
+  string, for pages that keep portrayals instead of running the rules again.
 - `hdf5.ts` — what the HDF5 products share: the file in h5wasm's memory,
   attributes, fill values, and compound members read as raw bytes, since
   h5wasm's own reading makes an array per record.
