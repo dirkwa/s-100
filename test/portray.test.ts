@@ -26,3 +26,39 @@ test("portrays each dataset without the last one's features of the same id", asy
   assert.equal(first.instructions.get('7'), 'buoy')
   assert.equal(second.instructions.get('7'), 'depth area')
 })
+
+// A made-up catalogue that portrays the features its host lists, as the IHO
+// catalogues do, and keeps every one it built.
+const listing = {
+  'main.lua': `
+    local built = {}
+    function PortrayalMain()
+      for _, id in ipairs(HostGetFeatureIDs()) do
+        built[#built + 1] = id
+        OUT[#OUT + 1] = id .. '\\t' .. DS.F[id].c .. ' with ' .. #built
+      end
+    end`
+}
+const listingHost = `${host}
+  function HostGetFeatureIDs() return DS.FI end`
+
+test('portrays a dataset in batches, every feature once, with the modules loaded afresh', async () => {
+  const portrayer = new Portrayer({ rules: listing, host: listingHost }, undefined, 2)
+  await portrayer.init()
+  const r = await portrayer.portray(
+    `DS = { FI = { '1', '2', '3', '4', '5' }, F = { ['1'] = { c = 'A' }, ['2'] = { c = 'B' },
+      ['3'] = { c = 'TextPlacement' }, ['4'] = { c = 'C' }, ['5'] = { c = 'D' } } }`,
+    '',
+    []
+  )
+  assert.deepEqual([...r.instructions].sort(), [
+    ['1', 'A with 1'],
+    ['2', 'B with 2'],
+    // In every batch, so in the last one too, after 5.
+    ['3', 'TextPlacement with 2'],
+    ['4', 'C with 1'],
+    ['5', 'D with 1']
+  ])
+  const again = await portrayer.rerun([])
+  assert.equal(again.instructions.size, 5)
+})
