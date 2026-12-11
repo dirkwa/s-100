@@ -57,3 +57,26 @@ test('parses without portraying, and portrays again after the engine was release
   assert.equal(again.instructions.size, parsed.ds.features.size)
   assert.deepEqual([...again.instructions], [...first.instructions])
 })
+
+test('starts no engine for a parse, and a new init replaces the engine', async () => {
+  const load = (): WorkerRequest => ({
+    type: 'load',
+    bytes: cell(),
+    updates: [],
+    fcLua: '',
+    params: []
+  })
+  await ask({ type: 'init', rules, hostLua: `error('host started')`, wasmUri: '' }, 'ready')
+  await ask({ type: 'parse', bytes: cell(), updates: [] }, 'parsed')
+  const failed = await ask(load(), 'error')
+  assert.match(failed.message, /host started/)
+
+  await ask({ type: 'init', rules, hostLua, wasmUri: '' }, 'ready')
+  const drawn = await ask(load(), 'loaded')
+  assert.deepEqual(new Set(drawn.instructions.values()), new Set(['Drawn']))
+
+  const hidden = { 'main.lua': rules['main.lua'].replace('Drawn', 'Hidden') }
+  await ask({ type: 'init', rules: hidden, hostLua, wasmUri: '' }, 'ready')
+  const again = await ask(load(), 'loaded')
+  assert.deepEqual(new Set(again.instructions.values()), new Set(['Hidden']))
+})

@@ -73,7 +73,11 @@ export class Portrayer {
     await this.engine.doString(RESET_LUA)
   }
 
-  /** Frees the engine and its memory, which WebAssembly never gives back otherwise. */
+  /**
+   * Frees the Lua state. The WebAssembly module stays loaded while this
+   * Portrayer is kept, for `init()` to start a new state; a worker that
+   * drops the Portrayer too gives that memory back.
+   */
   close(): void {
     this.engine?.global.close()
     this.engine = undefined

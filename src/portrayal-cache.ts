@@ -14,7 +14,9 @@ const catalogueDigests = new WeakMap<PortrayalRules, Promise<string>>()
  * A key that changes whenever the instructions could: the cell's files
  * (base and updates, in order), the catalogue's rules, its host and
  * feature catalogue, and the context parameters. The palette is not in
- * it: palettes only colour the instructions.
+ * it: palettes only colour the instructions. A catalogue's digest is
+ * worked out once per object, so a packed catalogue is taken as it was
+ * packed: one that changes is a new object.
  */
 export async function portrayalKey(
   files: Uint8Array[],

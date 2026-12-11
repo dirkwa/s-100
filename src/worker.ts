@@ -53,8 +53,9 @@ function engine(): Promise<Portrayer> {
 async function handle(req: WorkerRequest): Promise<WorkerResponse> {
   switch (req.type) {
     case 'init':
+      if (portrayer) (await portrayer.catch(() => undefined))?.close()
+      portrayer = undefined
       setup = req
-      await engine()
       return { type: 'ready' }
     case 'parse': {
       const t = performance.now()
