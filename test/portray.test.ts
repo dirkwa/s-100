@@ -27,38 +27,26 @@ test("portrays each dataset without the last one's features of the same id", asy
   assert.equal(second.instructions.get('7'), 'depth area')
 })
 
-// A made-up catalogue that portrays the features its host lists, as the IHO
-// catalogues do, and keeps every one it built.
-const listing = {
+// A made-up catalogue that wraps a base function on every load, as the IHO
+// catalogues' S100Scripting.lua wraps `error`, and leaves a global behind.
+const wrapping = {
   'main.lua': `
-    local built = {}
+    local inner = tostring
+    tostring = function(v) return '<' .. inner(v) .. '>' end
+    LEFT_BEHIND = true
     function PortrayalMain()
-      for _, id in ipairs(HostGetFeatureIDs()) do
-        built[#built + 1] = id
-        OUT[#OUT + 1] = id .. '\\t' .. DS.F[id].c .. ' with ' .. #built
-      end
+      OUT[#OUT + 1] = '1\\t' .. tostring(DATA) .. ' ' .. tostring(LEFT_BEHIND_BEFORE)
+      LEFT_BEHIND_BEFORE = LEFT_BEHIND
     end`
 }
-const listingHost = `${host}
-  function HostGetFeatureIDs() return DS.FI end`
 
-test('portrays a dataset in batches, every feature once, with the modules loaded afresh', async () => {
-  const portrayer = new Portrayer({ rules: listing, host: listingHost }, undefined, 2)
+test('gives every portrayal the base functions and none of the last one’s globals', async () => {
+  const portrayer = new Portrayer({ rules: wrapping, host })
   await portrayer.init()
-  const r = await portrayer.portray(
-    `DS = { FI = { '1', '2', '3', '4', '5' }, F = { ['1'] = { c = 'A' }, ['2'] = { c = 'B' },
-      ['3'] = { c = 'TextPlacement' }, ['4'] = { c = 'C' }, ['5'] = { c = 'D' } } }`,
-    '',
-    []
-  )
-  assert.deepEqual([...r.instructions].sort(), [
-    ['1', 'A with 1'],
-    ['2', 'B with 2'],
-    // In every batch, so in the last one too, after 5.
-    ['3', 'TextPlacement with 2'],
-    ['4', 'C with 1'],
-    ['5', 'D with 1']
-  ])
+  const first = await portrayer.portray(`DATA = 'x'`, '', [])
   const again = await portrayer.rerun([])
-  assert.equal(again.instructions.size, 5)
+  const next = await portrayer.portray(`DATA = 'y'`, '', [])
+  assert.equal(first.instructions.get('1'), '<x> <nil>')
+  assert.equal(again.instructions.get('1'), '<x> <nil>')
+  assert.equal(next.instructions.get('1'), '<y> <nil>')
 })
