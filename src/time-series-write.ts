@@ -130,13 +130,14 @@ function checkOutput({ grid, times }: TimeSeriesOutput): void {
   if (times.length === 0) {
     throw new Error('no times')
   }
-  const instants = times.map((t) => Date.parse(t))
-  if (instants.some(Number.isNaN)) {
+  if (times.some((t) => Number.isNaN(Date.parse(t)))) {
     throw new Error('times must be ISO 8601 instants')
   }
-  for (let i = 1; i < instants.length; i++) {
-    if (instants[i] <= instants[i - 1]) {
-      throw new Error('times must increase')
+  // Compared as written: S-100 times are whole seconds, and basic times of one width sort as text.
+  const written = times.map(basicTime)
+  for (let i = 1; i < written.length; i++) {
+    if (written[i] <= written[i - 1]) {
+      throw new Error('times must increase by whole seconds')
     }
   }
 }

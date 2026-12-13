@@ -138,7 +138,7 @@ export function waterLevelTrends(
       const rate = (heights[after][i] - heights[before][i]) / hours
       trend[i] = Number.isNaN(rate)
         ? WaterLevelTrend.Unknown
-        : Math.abs(rate) < threshold
+        : rate === 0 || Math.abs(rate) < threshold
           ? WaterLevelTrend.Steady
           : rate > 0
             ? WaterLevelTrend.Increasing

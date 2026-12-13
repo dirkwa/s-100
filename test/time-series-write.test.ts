@@ -80,6 +80,13 @@ test('works out trends from the rate between neighbouring times', () => {
     [Unknown],
     'one time has no trend'
   )
+  assert.deepEqual(
+    waterLevelTrends([Float32Array.from([1]), Float32Array.from([1])], at.slice(0, 2), 0).map(
+      (t) => t[0]
+    ),
+    [Steady, Steady],
+    'an unchanged level is steady even with no threshold'
+  )
 })
 
 test('writes S-111 surface currents that read back as written', async () => {
@@ -135,6 +142,12 @@ test('refuses a grid without nodes, times out of order and values that do not fi
   await assert.rejects(
     waterLevels({ times: [times[0], times[0], times[2]] }),
     /times must increase/
+  )
+  await assert.rejects(
+    waterLevels({
+      times: ['2026-12-13T12:00:00.100Z', '2026-12-13T12:00:00.900Z', '2026-12-13T12:00:01Z']
+    }),
+    /times must increase by whole seconds/
   )
   await assert.rejects(waterLevels({ times: ['tomorrow', times[1], times[2]] }), /ISO 8601/)
   await assert.rejects(
