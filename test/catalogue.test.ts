@@ -5,7 +5,8 @@ import {
   buildCatalogue,
   catalogueFiles,
   catalogueNames,
-  featureCatalogue
+  featureCatalogue,
+  type CatalogueSources
 } from '../src/catalogue.ts'
 
 const entry = (tag: string, file: string, type: string) =>
@@ -185,21 +186,24 @@ test('packs an XSLT catalogue by the includes of main.xsl, whatever case the lis
       <ruleFile><fileName>Areaone.xsl</fileName><fileType>Rule</fileType></ruleFile></rules>
     </portrayalCatalog>`,
     'Rules/main.xsl': `<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-      <xsl:include href="AreaOne.xsl"/><xsl:include href='Lines.xsl'/></xsl:transform>`,
+      <!-- <xsl:include href="Disabled.xsl"/> -->
+      <xsl:include href="AreaOne.xsl"/><xsl:include href = 'Lines.xsl'/></xsl:transform>`,
     'Rules/AreaOne.xsl': `<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
       <xsl:include href="Lines.xsl"/><xsl:include href="../outside.xsl"/></xsl:transform>`,
     'Rules/Lines.xsl': '<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform"/>'
   }
   const read: string[] = []
-  const cat = await buildCatalogue({
-    readPortrayal: (path) => {
+  const sources = {
+    files,
+    readPortrayal(path: string) {
       read.push(path)
-      const file = files[path]
+      const file = this.files[path]
       return file === undefined ? Promise.reject(new Error(path)) : Promise.resolve(file)
     },
     featureCatalogue: FEATURES,
     hostLua: ''
-  })
+  } satisfies CatalogueSources & { files: typeof files }
+  const cat = await buildCatalogue(sources)
   assert.deepEqual(Object.keys(cat.rules), ['main.xsl', 'AreaOne.xsl', 'Lines.xsl'])
   assert.deepEqual(read.filter((p) => p.startsWith('Rules/')).sort(), [
     'Rules/AreaOne.xsl',

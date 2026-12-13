@@ -106,6 +106,32 @@ test('reads geometry in lon/lat, following links and orientation', () => {
   assert.deepEqual(point.geometry, { type: 'Point', coord: [166.2, -22.1] })
 })
 
+test('finds geometry past property metadata, inside other features and in member CRSs', () => {
+  const xml = `<D xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:xlink="http://www.w3.org/1999/xlink"
+    srsName="EPSG:4326"><members>
+    <F gml:id="a"><geometry><curveProperty><Curve gml:id="inline"><gml:posList>-22 166 -22 167</gml:posList></Curve></curveProperty></geometry></F>
+    <F gml:id="b"><geometry><curveProperty xlink:href="#inline"/></geometry></F>
+    <F gml:id="c"><geometry><surfaceProperty><maskReference>m</maskReference><Surface gml:id="s"><gml:patches><gml:PolygonPatch>
+      <gml:exterior><gml:LinearRing><gml:posList>-22 166 -22 167 -23 167 -22 166</gml:posList></gml:LinearRing></gml:exterior>
+    </gml:PolygonPatch></gml:patches></Surface></surfaceProperty></geometry></F>
+    <F gml:id="d"><geometry><pointProperty><MultiPoint gml:id="mp">
+      <gml:pointMember><Point gml:id="p" srsName="urn:ogc:def:crs:OGC:1.3:CRS84"><gml:pos>166.2 -22.1</gml:pos></Point></gml:pointMember>
+      <gml:pointMember><Point gml:id="q"><gml:pos>-22.3 166.4</gml:pos></Point></gml:pointMember>
+    </MultiPoint></pointProperty></geometry></F>
+  </members></D>`
+  const [a, b, c, d] = readGml(xml).features
+  assert.deepEqual(b.geometry, a.geometry)
+  assert.deepEqual(c.primitive, 'Surface')
+  assert.deepEqual(d.geometry, {
+    type: 'MultiPoint',
+    coords: [
+      [166.2, -22.1],
+      [166.4, -22.3]
+    ],
+    z: [0, 0]
+  })
+})
+
 test('refuses a curve that contains itself', () => {
   const xml = `<D xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:xlink="http://www.w3.org/1999/xlink"><members>
     <CompositeCurve gml:id="loop"><gml:curveMember xlink:href="#loop"/></CompositeCurve>

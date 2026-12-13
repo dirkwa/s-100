@@ -56,6 +56,8 @@ const SPATIAL = new Set([
   'Surface',
   'Polygon'
 ])
+/** What a ring property holds; its other children are metadata. */
+const RING = new Set(['Ring', 'LinearRing'])
 const CONTAINERS = new Set(['members', 'member', 'imembers', 'imember'])
 const INFORMATION_CONTAINERS = new Set(['imembers', 'imember'])
 
@@ -72,13 +74,15 @@ export function readGml(xml: string): GmlDataset {
         collect(child, information || INFORMATION_CONTAINERS.has(child.localName))
         continue
       }
-      const id = gmlId(child)
-      if (id === undefined) continue
-      if (SPATIAL.has(child.localName)) spatial.set(id, child)
-      else objects.push({ node: child, information })
+      if (gmlId(child) !== undefined && !SPATIAL.has(child.localName))
+        objects.push({ node: child, information })
     }
   }
   collect(root, false)
+  for (const node of descendants(root, ...SPATIAL)) {
+    const id = gmlId(node)
+    if (id !== undefined && !spatial.has(id)) spatial.set(id, node)
+  }
   const datasetSrs = srsName(root)
   const geometryOf = (node: XNode) => geometry(node, spatial, datasetSrs)
   const dataset: GmlDataset = { features: [], information: [] }
@@ -152,7 +156,7 @@ function geometry(
   inheritedSrs: string | undefined
 ): { primitive: GmlPrimitive; geometry: Geom } | undefined {
   for (const prop of elements(property)) {
-    const shape = elements(prop)[0] as XNode | undefined
+    const shape = spatialChild(prop)
     const href = attribute(prop, 'xlink:href') ?? attributeNS(prop, XLINK, 'href')
     const node = shape ?? (href === undefined ? undefined : spatial.get(href.replace(/^#/, '')))
     if (!node) continue
@@ -191,7 +195,10 @@ class SpatialReader {
         return coord && { type: 'Point', coord }
       }
       case 'MultiPoint': {
-        const points = descendants(node, 'pos').flatMap((p) => coords(text(p), latFirst))
+        const own = srsName(node) ?? srs
+        const points = descendants(node, 'Point').flatMap((p) =>
+          coords(descendantText(p, 'pos'), latitudeFirst(srsName(p) ?? own))
+        )
         return { type: 'MultiPoint', coords: points, z: points.map(() => 0) }
       }
       case 'Curve':
@@ -245,7 +252,7 @@ class SpatialReader {
 
   private member(property: XNode | undefined, srs: string | undefined): Coord[] {
     if (!property) return []
-    const inline = elements(property)[0] as XNode | undefined
+    const inline = spatialChild(property)
     const href = attribute(property, 'xlink:href') ?? attributeNS(property, XLINK, 'href')
     const node =
       inline ?? (href === undefined ? undefined : this.spatial.get(href.replace(/^#/, '')))
@@ -260,11 +267,16 @@ class SpatialReader {
     )
     return boundaries
       .map((b) => {
-        const ring = elements(b)[0] as XNode | undefined
+        const ring = elements(b).find((n) => RING.has(n.localName))
         return ring ? this.curve(ring, own) : []
       })
       .filter((ring) => ring.length >= 4)
   }
+}
+
+/** The geometry a property holds inline, past any metadata (such as `maskReference`) before it. */
+function spatialChild(property: XNode): XNode | undefined {
+  return elements(property).find((n) => SPATIAL.has(n.localName))
 }
 
 /** Joins a curve member to the line so far, dropping the point they share. */

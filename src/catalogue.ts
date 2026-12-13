@@ -57,7 +57,9 @@ export async function buildCatalogue(sources: CatalogueSources): Promise<Catalog
     : listed
   const texts = await mapLimited(files, PARALLEL_READS, (f) => sources.readPortrayal(f.path))
 
-  const rules: Record<string, string> = xslt ? await xsltRules(sources.readPortrayal) : {}
+  const rules: Record<string, string> = xslt
+    ? await xsltRules((path) => sources.readPortrayal(path))
+    : {}
   const symbols: Record<string, string> = {}
   const lineStyles: Record<string, LineStyleDef> = {}
   const areaFills: Record<string, AreaFillDef> = {}
@@ -101,6 +103,7 @@ export async function buildCatalogue(sources: CatalogueSources): Promise<Catalog
 }
 
 const XSLT_MAIN = 'main.xsl'
+const INCLUDE = /<xsl:include\s[^>]*?\bhref\s*=\s*(["'])(.+?)\1/g
 
 /**
  * An XSLT catalogue's rules: `main.xsl` and the files it includes, by the
@@ -118,7 +121,7 @@ async function xsltRules(read: CatalogueSources['readPortrayal']): Promise<Recor
     next = [
       ...new Set(
         texts.flatMap((text) =>
-          [...text.matchAll(/<xsl:include\s[^>]*href=(["'])(.+?)\1/g)].map((m) => m[2])
+          [...text.replace(/<!--[\s\S]*?-->/g, '').matchAll(INCLUDE)].map((m) => m[2])
         )
       )
     ].filter((name) => !Object.hasOwn(rules, name) && !/[\\/]|^\.\.?$/.test(name))
