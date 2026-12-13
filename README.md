@@ -48,6 +48,12 @@ Not for navigation.
   and must be `close`d. `src/coverage.ts` places a node (`nodePosition`)
   and finds the time step nearest an instant (`nearestTime`) without
   loading HDF5.
+- `writeS104` and `writeS111` write such datasets on a regular grid, laid
+  out as GDAL 3.13's S-104 and S-111 writers lay them out: forecasts or
+  tide predictions a plugin turns into files a chart provider serves. A
+  water level trend left out is worked out from the neighbouring times.
+  h5wasm writes no enumeration types, so the enumerated attributes hold
+  their integer codes; GDAL reads the files all the same.
 - `src/xslt.ts`: runs an XSLT portrayal catalogue (the S-104 and S-111
   catalogues are written so) unchanged, with
   [xslt-processor](https://github.com/DesignLiquido/xslt-processor), and

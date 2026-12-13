@@ -49,6 +49,13 @@ navigation.
 - `time-series.ts` — time series coverages on a grid or at positions, read
   a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
   currents) are built on it.
+- `time-series-write.ts` — writes such a coverage on a regular grid as
+  HDF5, laid out as GDAL's S-104/S-111 writers do; `writeS104` (`s104.ts`)
+  and `writeS111` (`s111.ts`) are built on it. h5wasm writes neither
+  enumeration types nor variable-length strings inside a compound, so
+  enumerations hold their integer codes and Group_F holds fixed-length
+  strings. h5wasm's dtypes are struct codes (`<f` float32, `<d` float64):
+  `<f8` silently means float32.
 - `coverage.ts` — where those values lie and when, without HDF5: each
   node's position and the time nearest an instant, for pages that get the
   values from a worker.
