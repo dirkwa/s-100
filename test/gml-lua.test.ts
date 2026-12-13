@@ -136,3 +136,15 @@ test('leaves out a feature whose geometry it cannot read, and says so', () => {
   )
   assert.deepEqual(ds.errors, ['MarineProtectedArea MPA2: geometry not read'])
 })
+
+test('draws every point an item references', () => {
+  const ds = readGml(DATASET)
+  const instructions = new Map([
+    ['MPA1', 'SpatialReference:Point|MPA2;SpatialReference:Surface|MPA1;PointInstruction:MPAPoint']
+  ])
+  const { features } = buildGmlFeatures(ds.features, instructions)
+  assert.deepEqual(
+    features.map((f) => f.getGeometry()?.getType()),
+    ['Point', 'Point']
+  )
+})

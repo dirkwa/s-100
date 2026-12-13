@@ -105,30 +105,28 @@ const augmentedAnchor = (f: FeatureLike): Geometry | undefined => {
   return g instanceof Circle ? new Point(g.getCenter()) : (g as Geometry | undefined)
 }
 
-function geometryFor(
-  ds: S101Dataset,
-  item: DrawItem,
-  own: Geometry | undefined
-): Geometry | undefined {
-  const g = itemGeometry(item, own, (id) => spatialGeom(ds, { ...parseSpatialId(id), ornt: 1 }))
-  return g && shaped(item, g)
+function geometriesFor(ds: S101Dataset, item: DrawItem, own: Geometry | undefined): Geometry[] {
+  return itemGeometries(item, own, (id) =>
+    spatialGeom(ds, { ...parseSpatialId(id), ornt: 1 })
+  ).flatMap((g) => shaped(item, g) ?? [])
 }
 
-/** The geometry an item stands on: its augmented point, the spatials it references, else its feature's. */
-function itemGeometry(
+/**
+ * The geometries an item stands on: its augmented point, the spatials it
+ * references (curves joined into one, other spatials each apart), else its
+ * feature's.
+ */
+function itemGeometries(
   item: DrawItem,
   own: Geometry | undefined,
   spatial: (id: string) => Geom | undefined
-): Geometry | undefined {
-  if (item.augmentedPoint) return new Point(fromLonLat(item.augmentedPoint))
-  if (!item.spatialRefs.length) return own
+): Geometry[] {
+  if (item.augmentedPoint) return [new Point(fromLonLat(item.augmentedPoint))]
   const parts = item.spatialRefs.map(spatial).filter((x): x is Geom => !!x)
-  if (parts.length === 1) return toOl(parts[0])
-  if (!parts.length) return own
-  return toOl({
-    type: 'LineString',
-    lines: parts.flatMap((p) => (p.type === 'LineString' ? p.lines : []))
-  })
+  if (!parts.length) return own ? [own] : []
+  const lines = parts.flatMap((p) => (p.type === 'LineString' ? p.lines : []))
+  const others = parts.filter((p) => p.type !== 'LineString').map(toOl)
+  return lines.length ? [toOl({ type: 'LineString', lines }), ...others] : others
 }
 
 /** The geometry an item draws on, from its feature's: boundaries for lines, a point for symbols and text. */
@@ -171,9 +169,8 @@ export function buildFeatures(ds: S101Dataset, instructions: Map<string, string>
         else alike.set(key, { item, points: [fromLonLat(augmentedPoint)] })
         continue
       }
-      const geom = geometryFor(ds, item, own)
-      if (!geom) continue
-      features.push(chartFeature(geom, item, f.code))
+      for (const geom of geometriesFor(ds, item, own))
+        features.push(chartFeature(geom, item, f.code))
     }
     for (const { item, points } of alike.values()) {
       const geom = points.length === 1 ? new Point(points[0]) : new MultiPoint(points)
@@ -210,9 +207,10 @@ export function buildGeometryFeatures(
     const own = f.geometry && toOl(f.geometry)
     for (const item of forFeature) {
       for (const vg of item.viewingGroups) groups.add(vg)
-      const g = itemGeometry(item, own, (id) => spatials.get(id))
-      const geom = g && shaped(item, g)
-      if (geom) out.push(chartFeature(geom, item, f.code))
+      for (const g of itemGeometries(item, own, (id) => spatials.get(id))) {
+        const geom = shaped(item, g)
+        if (geom) out.push(chartFeature(geom, item, f.code))
+      }
     }
   }
   return { features: out, groups }
