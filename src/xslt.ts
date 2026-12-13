@@ -9,7 +9,8 @@ export interface XsltFeature {
   id: string
   code: string
   primitive: 'Point' | 'Curve' | 'Surface' | 'Coverage'
-  attributes?: Partial<Record<string, string | number>>
+  /** A simple attribute's value, or its values where it has several. */
+  attributes?: Partial<Record<string, string | number | (string | number)[]>>
 }
 
 const ELEMENT = 1
@@ -21,8 +22,11 @@ const NAME = /^[A-Za-z_][\w.-]*$/
 export function xsltDataset(features: XsltFeature[]): string {
   const xml = features.map((f) => {
     const attributes = Object.entries(f.attributes ?? {})
-      .filter((entry): entry is [string, string | number] => entry[1] !== undefined)
-      .map(([name, value]) => `<${element(name)}>${escape(String(value))}</${name}>`)
+      .flatMap(([name, value]) =>
+        (Array.isArray(value) ? value : value === undefined ? [] : [value]).map(
+          (v) => `<${element(name)}>${escape(String(v))}</${name}>`
+        )
+      )
       .join('')
     return `<${element(f.code)} id="${escape(f.id)}" primitive="${f.primitive}">${attributes}</${f.code}>`
   })
@@ -129,8 +133,8 @@ function namespaceDeclarations(element: XNode): [string, string][] {
 
 /**
  * A display list (S-100 Part 9 presentation model) as drawing items by
- * feature id. Point, text and coverage instructions are read; the others
- * are left out.
+ * feature id. Point, line, area, text and coverage instructions are read;
+ * the others are left out.
  */
 export function displayListItems(doc: XNode): Map<string, DrawItem[]> {
   const items = new Map<string, DrawItem[]>()
@@ -163,6 +167,28 @@ function drawItem(node: XNode): DrawItem | undefined {
         ref: attribute(symbol, 'reference') ?? '',
         rotation: Number(attribute(symbol, 'rotation') ?? 0)
       }
+    }
+    case 'lineInstruction': {
+      const style = child(node, 'lineStyle')
+      if (style) return { ...base, ...simpleLine(style) }
+      const reference = child(node, 'lineStyleReference')
+      const ref = reference && attribute(reference, 'reference')
+      return ref === undefined ? undefined : { ...base, kind: 'line', ref }
+    }
+    case 'areaInstruction': {
+      const fill = child(node, 'colorFill')
+      const color = fill && child(fill, 'color')
+      if (color) {
+        return {
+          ...base,
+          kind: 'fill',
+          ref: text(color) ?? '',
+          transparency: Number(attribute(color, 'transparency') ?? 0)
+        }
+      }
+      const reference = child(node, 'areaFillReference')
+      const ref = reference && attribute(reference, 'reference')
+      return ref === undefined ? undefined : { ...base, kind: 'pattern', ref }
     }
     case 'textInstruction': {
       const point = child(node, 'textPoint')
@@ -199,6 +225,24 @@ function drawItem(node: XNode): DrawItem | undefined {
     }
     default:
       return undefined
+  }
+}
+
+/**
+ * An inline line style as a simple line: its pen and its first dash, the
+ * dash and gap repeating along the line as `intervalLength` lays them out.
+ */
+function simpleLine(style: XNode): Pick<DrawItem, 'kind' | 'ref' | 'width' | 'color' | 'dash'> {
+  const pen = child(style, 'pen')
+  const dash = child(style, 'dash')
+  const interval = number(child(style, 'intervalLength')) ?? 0
+  const length = number(dash && child(dash, 'length'))
+  return {
+    kind: 'line',
+    ref: '_simple_',
+    width: optional(pen && attribute(pen, 'width')) ?? 0.32,
+    color: text(pen && child(pen, 'color')) ?? 'CHBLK',
+    dash: length !== undefined && interval > length ? [length, interval - length] : undefined
   }
 }
 

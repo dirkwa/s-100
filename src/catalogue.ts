@@ -50,10 +50,14 @@ export interface CatalogueSources {
 /** Reads every file the portrayal catalogue lists and packs it with the feature catalogue. */
 export async function buildCatalogue(sources: CatalogueSources): Promise<Catalogue> {
   const pc = await sources.readPortrayal(PORTRAYAL_CATALOGUE_FILE)
-  const files = catalogueFiles(pc)
+  const listed = catalogueFiles(pc)
+  const xslt = listed.some((f) => f.type === 'Rule' && f.path === `Rules/${XSLT_MAIN}`)
+  const files = xslt
+    ? listed.filter((f) => !(f.type === 'Rule' && f.path.endsWith('.xsl')))
+    : listed
   const texts = await mapLimited(files, PARALLEL_READS, (f) => sources.readPortrayal(f.path))
 
-  const rules: Record<string, string> = {}
+  const rules: Record<string, string> = xslt ? await xsltRules(sources.readPortrayal) : {}
   const symbols: Record<string, string> = {}
   const lineStyles: Record<string, LineStyleDef> = {}
   const areaFills: Record<string, AreaFillDef> = {}
@@ -94,6 +98,32 @@ export async function buildCatalogue(sources: CatalogueSources): Promise<Catalog
     hostLua: sources.hostLua,
     names: catalogueNames(sources.featureCatalogue)
   }
+}
+
+const XSLT_MAIN = 'main.xsl'
+
+/**
+ * An XSLT catalogue's rules: `main.xsl` and the files it includes, by the
+ * names the includes give. Catalogues list rule files in a letter case
+ * their includes and file systems need not share (S-122's
+ * `MarineProtectedarea.xsl` is `MarineProtectedArea.xsl` on disk and in
+ * `main.xsl`), and only what `main.xsl` reaches is ever run.
+ */
+async function xsltRules(read: CatalogueSources['readPortrayal']): Promise<Record<string, string>> {
+  const rules: Record<string, string> = {}
+  let next = [XSLT_MAIN]
+  while (next.length) {
+    const texts = await mapLimited(next, PARALLEL_READS, (name) => read(`Rules/${name}`))
+    next.forEach((name, i) => (rules[name] = texts[i]))
+    next = [
+      ...new Set(
+        texts.flatMap((text) =>
+          [...text.matchAll(/<xsl:include\s[^>]*href=(["'])(.+?)\1/g)].map((m) => m[2])
+        )
+      )
+    ].filter((name) => !Object.hasOwn(rules, name) && !/[\\/]|^\.\.?$/.test(name))
+  }
+  return rules
 }
 
 async function mapLimited<T, R>(

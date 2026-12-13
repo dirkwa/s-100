@@ -121,7 +121,11 @@ function geometryFor(
         lines: parts.flatMap((p) => (p.type === 'LineString' ? p.lines : []))
       })
   }
-  if (!g) return undefined
+  return g && shaped(item, g)
+}
+
+/** The geometry an item draws on, from its feature's: boundaries for lines, a point for symbols and text. */
+function shaped(item: DrawItem, g: Geometry): Geometry | undefined {
   if (item.augmented) return augmentedGeometry(asPoint(g), item.augmented)
   if (item.kind === 'line') return asLines(g)
   if (item.kind === 'point' || item.kind === 'text') return asPoint(g)
@@ -170,6 +174,37 @@ export function buildFeatures(ds: S101Dataset, instructions: Map<string, string>
     }
   }
   return { features, groups }
+}
+
+/** A feature with its own geometry, as GML datasets give them (`gml.ts`). */
+export interface GeometryFeature {
+  id: string
+  code: string
+  geometry?: Geom
+}
+
+/**
+ * One OL feature per drawing item of features that carry their geometry,
+ * such as those of a GML dataset, with the items an XSLT catalogue gives
+ * (`XsltPortrayer.portray`). The item rides along as property `item`.
+ */
+export function buildGeometryFeatures(
+  features: GeometryFeature[],
+  items: Map<string, DrawItem[]>
+): ChartFeatures {
+  const out: Feature[] = []
+  const groups = new Set<number>()
+  for (const f of features) {
+    const forFeature = items.get(f.id)
+    if (!forFeature || !f.geometry) continue
+    const own = toOl(f.geometry)
+    for (const item of forFeature) {
+      for (const vg of item.viewingGroups) groups.add(vg)
+      const geom = shaped(item, own)
+      if (geom) out.push(chartFeature(geom, item, f.code))
+    }
+  }
+  return { features: out, groups }
 }
 
 function chartFeature(geometry: Geometry, item: DrawItem, code: string): Feature {

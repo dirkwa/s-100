@@ -177,3 +177,33 @@ test('packs the catalogue from whatever reads its files', async () => {
   assert.equal(cat.hostLua, '-- host')
   assert.equal(cat.names?.types.DepthArea, 'Depth Area')
 })
+
+test('packs an XSLT catalogue by the includes of main.xsl, whatever case the listing uses', async () => {
+  const files: Partial<Record<string, string>> = {
+    'portrayal_catalogue.xml': `<portrayalCatalog>
+      <rules><ruleFile><fileName>main.xsl</fileName><fileType>Rule</fileType></ruleFile>
+      <ruleFile><fileName>Areaone.xsl</fileName><fileType>Rule</fileType></ruleFile></rules>
+    </portrayalCatalog>`,
+    'Rules/main.xsl': `<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+      <xsl:include href="AreaOne.xsl"/><xsl:include href='Lines.xsl'/></xsl:transform>`,
+    'Rules/AreaOne.xsl': `<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+      <xsl:include href="Lines.xsl"/><xsl:include href="../outside.xsl"/></xsl:transform>`,
+    'Rules/Lines.xsl': '<xsl:transform xmlns:xsl="http://www.w3.org/1999/XSL/Transform"/>'
+  }
+  const read: string[] = []
+  const cat = await buildCatalogue({
+    readPortrayal: (path) => {
+      read.push(path)
+      const file = files[path]
+      return file === undefined ? Promise.reject(new Error(path)) : Promise.resolve(file)
+    },
+    featureCatalogue: FEATURES,
+    hostLua: ''
+  })
+  assert.deepEqual(Object.keys(cat.rules), ['main.xsl', 'AreaOne.xsl', 'Lines.xsl'])
+  assert.deepEqual(read.filter((p) => p.startsWith('Rules/')).sort(), [
+    'Rules/AreaOne.xsl',
+    'Rules/Lines.xsl',
+    'Rules/main.xsl'
+  ])
+})

@@ -54,13 +54,23 @@ Not for navigation.
   water level trend left out is worked out from the neighbouring times.
   h5wasm writes no enumeration types, so the enumerated attributes hold
   their integer codes; GDAL reads the files all the same.
-- `src/xslt.ts`: runs an XSLT portrayal catalogue (the S-104 and S-111
-  catalogues are written so) unchanged, with
+- `src/xslt.ts`: runs an XSLT portrayal catalogue (the S-104, S-111 and
+  S-122 catalogues are written so) unchanged, with
   [xslt-processor](https://github.com/DesignLiquido/xslt-processor), and
   reads the display list it writes into the same drawing items as the Lua
-  rules give: S-111 arrows as coverage symbols (`coverageSymbol` in
+  rules give: lines (inline styles or named ones) and area fills, S-111
+  arrows as coverage symbols (`coverageSymbol` in
   `src/coverage-fill.ts` picks each node's symbol, rotation and scale),
   S-104 heights as text. About 20 ms per run in Node.
+- `src/gml.ts`: S-100 GML datasets (S-100 Part 10b, the encoding of
+  S-122 marine protected areas and the other GML products): features and
+  information types with their attributes and associations, and geometry
+  in lon/lat, inline or linked, curves joined and turned as their
+  orientation says. `gmlXsltFeatures` hands the features to the XSLT
+  rules, and `buildGeometryFeatures` (`src/render.ts`) draws what the
+  rules return. The S-122 catalogue runs unchanged; it lists one rule file
+  in another letter case than its includes and the file itself, so an
+  XSLT catalogue's rules are packed by following `main.xsl`'s includes.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 
@@ -101,7 +111,8 @@ without a breaking change.
 ## Not yet
 
 Line style symbols, S-104 and S-111 station time series (data coding
-formats 7 and 8) and the GML products.
+formats 7 and 8), and GML products' arcs and circles (their curves are read
+as straight segments only).
 
 ## Setup
 
