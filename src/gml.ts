@@ -86,14 +86,16 @@ export function readGml(xml: string): GmlDataset {
   const datasetSrs = srsName(root)
   const geometryOf = (node: XNode) => geometry(node, spatial, datasetSrs)
   const dataset: GmlDataset = { features: [], information: [] }
+  // GML 5.0 lists information types among the features (S-122 2.0's
+  // `members`); what has no geometry property there is one.
   for (const { node, information } of objects) {
     const object = gmlObject(node)
-    if (information) {
+    const property = elements(node).find((n) => n.localName === 'geometry')
+    if (information || !property) {
       dataset.information.push(object)
       continue
     }
-    const property = elements(node).find((n) => n.localName === 'geometry')
-    const shape = property && geometryOf(property)
+    const shape = geometryOf(property)
     dataset.features.push(shape ? { ...object, ...shape } : object)
   }
   return dataset

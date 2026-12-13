@@ -76,7 +76,9 @@ Not for navigation.
   cell, each feature with spatials of its own, and `buildGmlFeatures`
   draws what they emit; the worker does both (`loadGml`). An enumeration
   written with its code (`<restriction code="7">Entry Prohibited</...>`,
-  as Edition 2.0 writes them) reads as the code.
+  as Edition 2.0 writes them) reads as the code, and a member without a
+  geometry property as an information type, since GML 5.0 lists both in
+  `members`.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 

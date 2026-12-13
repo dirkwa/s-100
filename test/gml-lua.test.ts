@@ -24,12 +24,10 @@ const DATASET = `<?xml version="1.0" encoding="UTF-8"?>
     <S122:MarineProtectedArea gml:id="MPA2">
       <S122:geometry><S100:pointProperty><S100:Point gml:id="p1"><gml:pos>-22.1 166.2</gml:pos></S100:Point></S100:pointProperty></S122:geometry>
     </S122:MarineProtectedArea>
-  </S122:members>
-  <S122:imembers>
     <S122:NauticalInformation gml:id="R1">
       <S122:rxNCode><S122:categoryOfRxN code="4">Wildlife Protection</S122:categoryOfRxN></S122:rxNCode>
     </S122:NauticalInformation>
-  </S122:imembers>
+  </S122:members>
 </S122:Dataset>`
 
 // A made-up catalogue asking the host what the IHO rules ask of a feature.
@@ -61,6 +59,18 @@ const rules = {
 test('reads an enumeration written with its code as the code', () => {
   const [mpa] = readGml(DATASET).features
   assert.deepEqual(mpa.attributes.restriction, ['1', '3'])
+})
+
+test('takes a member without a geometry property for an information type', () => {
+  const ds = readGml(DATASET)
+  assert.deepEqual(
+    ds.features.map((f) => f.id),
+    ['MPA1', 'MPA2']
+  )
+  assert.deepEqual(
+    ds.information.map((i) => i.code),
+    ['NauticalInformation']
+  )
 })
 
 test('portrays a GML dataset with Lua rules through the host', async () => {
