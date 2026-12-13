@@ -1,6 +1,7 @@
 // Web Worker that parses S-101 cells and runs the portrayal off the main thread.
 import { readS101, type S101Dataset } from './s101.ts'
-import { datasetToLua } from './lua-data.ts'
+import { datasetToLua, gmlDatasetToLua } from './lua-data.ts'
+import { readGml, type GmlDataset } from './gml.ts'
 import { Portrayer, type ContextParameter } from './portray.ts'
 
 export type WorkerRequest =
@@ -12,6 +13,7 @@ export type WorkerRequest =
       fcLua: string
       params: ContextParameter[]
     }
+  | { type: 'loadGml'; text: string; fcLua: string; params: ContextParameter[] }
   | { type: 'rerun'; params: ContextParameter[] }
   | { type: 'parse'; bytes: Uint8Array; updates: Uint8Array[] }
   | { type: 'release' }
@@ -21,6 +23,13 @@ export type WorkerResponse =
   | {
       type: 'loaded'
       ds: S101Dataset
+      instructions: Map<string, string>
+      errors: string[]
+      ms: Record<string, number>
+    }
+  | {
+      type: 'loadedGml'
+      ds: GmlDataset
       instructions: Map<string, string>
       errors: string[]
       ms: Record<string, number>
@@ -77,6 +86,23 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       const r = await p.portray(lua, req.fcLua, req.params)
       return {
         type: 'loaded',
+        ds,
+        instructions: r.instructions,
+        errors: r.errors,
+        ms: { parse, toLua, luaLoad: r.ms.load, portray: r.ms.portray }
+      }
+    }
+    case 'loadGml': {
+      const p = await engine()
+      let t = performance.now()
+      const ds = readGml(req.text)
+      const parse = performance.now() - t
+      t = performance.now()
+      const lua = gmlDatasetToLua(ds)
+      const toLua = performance.now() - t
+      const r = await p.portray(lua, req.fcLua, req.params)
+      return {
+        type: 'loadedGml',
         ds,
         instructions: r.instructions,
         errors: r.errors,

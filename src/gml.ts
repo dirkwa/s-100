@@ -136,9 +136,14 @@ function gmlObject(node: XNode): GmlObject {
   return { id: gmlId(node) ?? '', code: node.localName, attributes, references }
 }
 
+/**
+ * An enumeration written as its code with the label beside it
+ * (`<restriction code="7">Entry Prohibited</restriction>`) gives its code,
+ * the value the rules compare.
+ */
 function attributeValue(node: XNode): GmlValue {
   const children = elements(node)
-  if (!children.length) return text(node)
+  if (!children.length) return attribute(node, 'code') ?? text(node)
   const sub: GmlAttributes = {}
   for (const child of children) {
     const value = attributeValue(child)

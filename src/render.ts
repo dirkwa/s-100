@@ -207,6 +207,20 @@ export function buildGeometryFeatures(
   return { features: out, groups }
 }
 
+/**
+ * Features that carry their geometry, such as those of a GML dataset, drawn
+ * with the instructions a Lua catalogue emitted for them
+ * (`gmlDatasetToLua`, `Portrayer.portray`).
+ */
+export function buildGmlFeatures(
+  features: GeometryFeature[],
+  instructions: Map<string, string>
+): ChartFeatures {
+  const items = new Map<string, DrawItem[]>()
+  for (const [id, src] of instructions) items.set(id, parseInstructions(src))
+  return buildGeometryFeatures(features, items)
+}
+
 function chartFeature(geometry: Geometry, item: DrawItem, code: string): Feature {
   const f = new Feature({ geometry })
   f.set('item', item, true)

@@ -64,6 +64,11 @@ export class PortrayalClient {
     ])
   }
 
+  /** Loads a GML dataset (S-122, say) from its text and portrays it with a Lua catalogue. */
+  loadGml(text: string, fcLua: string, params: ContextParameter[]) {
+    return this.send('loadedGml', { type: 'loadGml', text, fcLua, params })
+  }
+
   rerun(params: ContextParameter[]) {
     return this.send('portrayed', { type: 'rerun', params })
   }

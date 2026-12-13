@@ -43,7 +43,7 @@ navigation.
   or the symbol a node gets (S-111 arrows).
 - `depth.ts` — an S-102 grid's extent and its depth contours (marching
   squares) as lon/lat lines.
-- `xslt.ts` — runs an XSLT portrayal catalogue (S-104, S-111, S-122) and
+- `xslt.ts` — runs an XSLT portrayal catalogue (S-104, S-111, S-122 1.0) and
   reads its display list into drawing items; `xsl:include`s are resolved
   from the packed rules. `catalogue.ts` packs an XSLT catalogue's rules by
   following `main.xsl`'s includes, not the listing, whose letter case can
@@ -51,7 +51,9 @@ navigation.
 - `gml.ts` — an S-100 GML dataset (Part 10b; S-122): features, information
   types, attributes, associations and geometry in lon/lat;
   `gmlXsltFeatures` for the XSLT rules, `buildGeometryFeatures`
-  (`render.ts`) to draw them.
+  (`render.ts`) to draw them; for a Lua catalogue (S-122 2.0)
+  `gmlDatasetToLua` (`lua-data.ts`), the worker's `loadGml` and
+  `buildGmlFeatures`.
 - `time-series.ts` — time series coverages on a grid or at positions, read
   a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
   currents) are built on it.

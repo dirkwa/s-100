@@ -71,6 +71,12 @@ Not for navigation.
   rules return. The S-122 catalogue runs unchanged; it lists one rule file
   in another letter case than its includes and the file itself, so an
   XSLT catalogue's rules are packed by following `main.xsl`'s includes.
+  S-122 Edition 2.0 has a Lua catalogue instead: `gmlDatasetToLua`
+  (`src/lua-data.ts`) gives the rules the dataset as they read an S-101
+  cell, each feature with spatials of its own, and `buildGmlFeatures`
+  draws what they emit; the worker does both (`loadGml`). An enumeration
+  written with its code (`<restriction code="7">Entry Prohibited</...>`,
+  as Edition 2.0 writes them) reads as the code.
 - `demo/`: a page that loads a cell, portrays it and shows the timings;
   the safety contour can be changed live.
 

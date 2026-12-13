@@ -1,5 +1,6 @@
 // The dataset and feature catalogue as Lua table constructors, so the rules never cross back into JS.
 import { RCNM, type AttrNode, type InfoAssoc, type S101Dataset, type SpatialRef } from './s101.ts'
+import type { GmlAttributes, GmlDataset, GmlReference } from './gml.ts'
 
 export interface FeatureCatalogue {
   simple: Record<string, string>
@@ -133,6 +134,117 @@ export function datasetToLua(ds: S101Dataset): string {
   for (const [s, fids] of usedBy) parts.push(`[${str(s)}]={${fids.map(str).join(',')}},`)
   parts.push('}}')
   return parts.join('')
+}
+
+/** GML attributes in the shape `attrs` writes: one node per value, a complex value's sub-attributes as its children. */
+function gmlAttrs(attributes: GmlAttributes): string {
+  const nodes: string[] = []
+  for (const [code, values] of Object.entries(attributes))
+    for (const value of values ?? [])
+      nodes.push(
+        typeof value === 'string'
+          ? `{c=${str(code)},v=${str(value)}}`
+          : `{c=${str(code)},v="",k=${gmlAttrs(value)}}`
+      )
+  return '{' + nodes.join(',') + '}'
+}
+
+/**
+ * A GML dataset's links. A link whose association the dataset does not name
+ * (`xlink:title`) leaves `a` out, and `host.lua` matches it to any
+ * association asked for with its role.
+ */
+function gmlLinks(references: GmlReference[], ids: Set<string>): string {
+  return (
+    '{' +
+    references
+      .filter((r) => ids.has(r.ref))
+      .map(
+        (r) =>
+          `{i=${str(r.ref)}${r.association ? `,a=${str(r.association)}` : ''},r=${str(r.role)}}`
+      )
+      .join(',') +
+    '}'
+  )
+}
+
+/**
+ * A GML dataset (`gml.ts`) as the dataset the rules read. GML features carry
+ * their geometry whole, so each gets spatials of its own, named after it:
+ * a point, a curve (a composite of curves where it has several lines) or a
+ * surface with a curve per ring. They carry no coordinates but a point's,
+ * which is all the rules ask of them; drawing takes the geometry from the
+ * dataset.
+ */
+export function gmlDatasetToLua(ds: GmlDataset): string {
+  const featureIds = new Set(ds.features.map((f) => f.id))
+  const informationIds = new Set(ds.information.map((i) => i.id))
+  const parts: string[] = ['DS={']
+  parts.push('FI={' + ds.features.map((f) => str(f.id)).join(',') + '},F={')
+  const spatials: string[] = []
+  const usedBy: string[] = []
+  for (const f of ds.features) {
+    const spatial = gmlSpatials(f.id, f.geometry, spatials)
+    if (spatial) usedBy.push(`[${str(spatial.id)}]={${str(f.id)}},`)
+    const sp = spatial ? `{{s=${str(spatial.id)},o=1}}` : '{}'
+    parts.push(
+      `[${str(f.id)}]={c=${str(f.code)},a=${gmlAttrs(f.attributes)},sp=${sp},ia=${gmlLinks(f.references, informationIds)},fa=${gmlLinks(f.references, featureIds)}},`
+    )
+  }
+  parts.push('},I={')
+  for (const i of ds.information)
+    parts.push(
+      `[${str(i.id)}]={c=${str(i.code)},a=${gmlAttrs(i.attributes)},ia=${gmlLinks(i.references, informationIds)}},`
+    )
+  parts.push('},SP={', ...spatials, '},SF={', ...usedBy, '}}')
+  return parts.join('')
+}
+
+function gmlSpatials(
+  id: string,
+  geometry: GmlDataset['features'][number]['geometry'],
+  out: string[]
+): { id: string } | undefined {
+  const curve = (name: string) => {
+    out.push(`[${str(name)}]={k=3,ia={}},`)
+    return name
+  }
+  switch (geometry?.type) {
+    case undefined:
+      return undefined
+    case 'Point': {
+      const sid = spatialName('Point', id)
+      out.push(`[${str(sid)}]={k=1,x=${num(geometry.coord[0])},y=${num(geometry.coord[1])},ia={}},`)
+      return { id: sid }
+    }
+    case 'MultiPoint': {
+      const sid = spatialName('MultiPoint', id)
+      const p = geometry.coords.flatMap(([x, y], i) => [num(x), num(y), num(geometry.z[i] ?? NaN)])
+      out.push(`[${str(sid)}]={k=2,p={${p.join(',')}},ia={}},`)
+      return { id: sid }
+    }
+    case 'LineString': {
+      if (geometry.lines.length === 1) return { id: curve(spatialName('Curve', id)) }
+      const sid = spatialName('CompositeCurve', id)
+      const refs = geometry.lines.map(
+        (_, i) => `{s=${str(curve(spatialName('Curve', `${id}#${i}`)))},o=1}`
+      )
+      out.push(`[${str(sid)}]={k=4,r={${refs.join(',')}},ia={}},`)
+      return { id: sid }
+    }
+    case 'Polygon': {
+      const sid = spatialName('Surface', id)
+      const refs = geometry.rings.map(
+        (_, i) => `{s=${str(curve(spatialName('Curve', `${id}#${i}`)))},o=1,u=${i === 0 ? 1 : 2}}`
+      )
+      out.push(`[${str(sid)}]={k=5,r={${refs.join(',')}},ia={}},`)
+      return { id: sid }
+    }
+  }
+}
+
+function spatialName(kind: string, id: string): string {
+  return `${kind}|${id}`
 }
 
 /**
