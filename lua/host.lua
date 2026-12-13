@@ -52,7 +52,7 @@ end
 local function assocIds(list, assoc, role)
   local r = {}
   for _, x in ipairs(list or {}) do
-    if x.a == assoc and (role == nil or x.r == role) then r[#r + 1] = x.i end
+    if (x.a == assoc or (x.a == nil and role ~= nil)) and (role == nil or x.r == role) then r[#r + 1] = x.i end
   end
   return r
 end
