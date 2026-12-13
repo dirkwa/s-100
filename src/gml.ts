@@ -38,6 +38,8 @@ export interface GmlFeature extends GmlObject {
 export interface GmlDataset {
   features: GmlFeature[]
   information: GmlObject[]
+  /** The features left out because their geometry could not be read, one line each. */
+  errors: string[]
 }
 
 const ELEMENT = 1
@@ -85,7 +87,7 @@ export function readGml(xml: string): GmlDataset {
   }
   const datasetSrs = srsName(root)
   const geometryOf = (node: XNode) => geometry(node, spatial, datasetSrs)
-  const dataset: GmlDataset = { features: [], information: [] }
+  const dataset: GmlDataset = { features: [], information: [], errors: [] }
   // GML 5.0 lists information types among the features (S-122 2.0's
   // `members`); what has no geometry property there is one.
   for (const { node, information } of objects) {
@@ -96,7 +98,8 @@ export function readGml(xml: string): GmlDataset {
       continue
     }
     const shape = geometryOf(property)
-    dataset.features.push(shape ? { ...object, ...shape } : object)
+    if (shape) dataset.features.push({ ...object, ...shape })
+    else dataset.errors.push(`${object.code} ${object.id}: geometry not read`)
   }
   return dataset
 }

@@ -53,7 +53,9 @@ navigation.
   `gmlXsltFeatures` for the XSLT rules, `buildGeometryFeatures`
   (`render.ts`) to draw them; for a Lua catalogue (S-122 2.0)
   `gmlDatasetToLua` (`lua-data.ts`), the worker's `loadGml` and
-  `buildGmlFeatures`.
+  `buildGmlFeatures`, which draws a `SpatialReference` through
+  `gmlSpatialGeometries`. A feature whose geometry cannot be read is left
+  out and named in the dataset's `errors`.
 - `time-series.ts` — time series coverages on a grid or at positions, read
   a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
   currents) are built on it.

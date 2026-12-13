@@ -13,6 +13,8 @@ import { Fill, Icon, Stroke, Style, Text } from 'ol/style.js'
 import { featureGeom, parseSpatialId, spatialGeom, type Geom } from './geometry.ts'
 import { parseInstructions, type AugmentedPath, type DrawItem } from './instructions.ts'
 import type { S101Dataset } from './s101.ts'
+import type { GmlFeature } from './gml.ts'
+import { gmlSpatialGeometries } from './lua-data.ts'
 
 export const PX_PER_MM = 96 / 25.4
 /** Screen-sized augmented paths of the S-101 catalogue reach at most 26 mm from their light; a layer drawing them needs this render buffer. */
@@ -108,20 +110,25 @@ function geometryFor(
   item: DrawItem,
   own: Geometry | undefined
 ): Geometry | undefined {
-  let g: Geometry | undefined = own
-  if (item.augmentedPoint) g = new Point(fromLonLat(item.augmentedPoint))
-  else if (item.spatialRefs.length) {
-    const parts = item.spatialRefs
-      .map((id) => spatialGeom(ds, { ...parseSpatialId(id), ornt: 1 }))
-      .filter((x): x is Geom => !!x)
-    if (parts.length === 1) g = toOl(parts[0])
-    else if (parts.length)
-      g = toOl({
-        type: 'LineString',
-        lines: parts.flatMap((p) => (p.type === 'LineString' ? p.lines : []))
-      })
-  }
+  const g = itemGeometry(item, own, (id) => spatialGeom(ds, { ...parseSpatialId(id), ornt: 1 }))
   return g && shaped(item, g)
+}
+
+/** The geometry an item stands on: its augmented point, the spatials it references, else its feature's. */
+function itemGeometry(
+  item: DrawItem,
+  own: Geometry | undefined,
+  spatial: (id: string) => Geom | undefined
+): Geometry | undefined {
+  if (item.augmentedPoint) return new Point(fromLonLat(item.augmentedPoint))
+  if (!item.spatialRefs.length) return own
+  const parts = item.spatialRefs.map(spatial).filter((x): x is Geom => !!x)
+  if (parts.length === 1) return toOl(parts[0])
+  if (!parts.length) return own
+  return toOl({
+    type: 'LineString',
+    lines: parts.flatMap((p) => (p.type === 'LineString' ? p.lines : []))
+  })
 }
 
 /** The geometry an item draws on, from its feature's: boundaries for lines, a point for symbols and text. */
@@ -186,21 +193,25 @@ export interface GeometryFeature {
 /**
  * One OL feature per drawing item of features that carry their geometry,
  * such as those of a GML dataset, with the items an XSLT catalogue gives
- * (`XsltPortrayer.portray`). The item rides along as property `item`.
+ * (`XsltPortrayer.portray`). The item rides along as property `item`. An
+ * item's augmented point, or the spatials it references (looked up in
+ * `spatials`), take the place of the feature's geometry.
  */
 export function buildGeometryFeatures(
   features: GeometryFeature[],
-  items: Map<string, DrawItem[]>
+  items: Map<string, DrawItem[]>,
+  spatials: Map<string, Geom> = new Map()
 ): ChartFeatures {
   const out: Feature[] = []
   const groups = new Set<number>()
   for (const f of features) {
     const forFeature = items.get(f.id)
-    if (!forFeature || !f.geometry) continue
-    const own = toOl(f.geometry)
+    if (!forFeature) continue
+    const own = f.geometry && toOl(f.geometry)
     for (const item of forFeature) {
       for (const vg of item.viewingGroups) groups.add(vg)
-      const geom = shaped(item, own)
+      const g = itemGeometry(item, own, (id) => spatials.get(id))
+      const geom = g && shaped(item, g)
       if (geom) out.push(chartFeature(geom, item, f.code))
     }
   }
@@ -213,12 +224,12 @@ export function buildGeometryFeatures(
  * (`gmlDatasetToLua`, `Portrayer.portray`).
  */
 export function buildGmlFeatures(
-  features: GeometryFeature[],
+  features: GmlFeature[],
   instructions: Map<string, string>
 ): ChartFeatures {
   const items = new Map<string, DrawItem[]>()
   for (const [id, src] of instructions) items.set(id, parseInstructions(src))
-  return buildGeometryFeatures(features, items)
+  return buildGeometryFeatures(features, items, gmlSpatialGeometries(features))
 }
 
 function chartFeature(geometry: Geometry, item: DrawItem, code: string): Feature {

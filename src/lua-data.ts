@@ -1,6 +1,7 @@
 // The dataset and feature catalogue as Lua table constructors, so the rules never cross back into JS.
 import { RCNM, type AttrNode, type InfoAssoc, type S101Dataset, type SpatialRef } from './s101.ts'
 import type { GmlAttributes, GmlDataset, GmlReference } from './gml.ts'
+import type { Geom } from './geometry.ts'
 
 export interface FeatureCatalogue {
   simple: Record<string, string>
@@ -241,6 +242,40 @@ function gmlSpatials(
       return { id: sid }
     }
   }
+}
+
+/**
+ * The geometry behind each spatial id `gmlDatasetToLua` gives the rules, so
+ * a `SpatialReference` in their instructions can be drawn.
+ */
+export function gmlSpatialGeometries(features: GmlDataset['features']): Map<string, Geom> {
+  const out = new Map<string, Geom>()
+  for (const { id, geometry } of features) {
+    switch (geometry?.type) {
+      case undefined:
+        break
+      case 'Point':
+      case 'MultiPoint':
+        out.set(spatialName(geometry.type, id), geometry)
+        break
+      case 'LineString':
+        if (geometry.lines.length === 1) out.set(spatialName('Curve', id), geometry)
+        else {
+          out.set(spatialName('CompositeCurve', id), geometry)
+          geometry.lines.forEach((line, i) =>
+            out.set(spatialName('Curve', `${id}#${i}`), { type: 'LineString', lines: [line] })
+          )
+        }
+        break
+      case 'Polygon':
+        out.set(spatialName('Surface', id), geometry)
+        geometry.rings.forEach((ring, i) =>
+          out.set(spatialName('Curve', `${id}#${i}`), { type: 'LineString', lines: [ring] })
+        )
+        break
+    }
+  }
+  return out
 }
 
 function spatialName(kind: string, id: string): string {

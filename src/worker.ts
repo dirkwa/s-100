@@ -105,7 +105,7 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
         type: 'loadedGml',
         ds,
         instructions: r.instructions,
-        errors: r.errors,
+        errors: [...ds.errors, ...r.errors],
         ms: { parse, toLua, luaLoad: r.ms.load, portray: r.ms.portray }
       }
     }

@@ -6,6 +6,9 @@ import { readGml } from '../src/gml.ts'
 import { gmlDatasetToLua } from '../src/lua-data.ts'
 import { Portrayer } from '../src/portray.ts'
 import { buildGmlFeatures } from '../src/render.ts'
+import Point from 'ol/geom/Point.js'
+import LineString from 'ol/geom/LineString.js'
+import { toLonLat } from 'ol/proj.js'
 
 const DATASET = `<?xml version="1.0" encoding="UTF-8"?>
 <S122:Dataset xmlns:S122="http://www.iho.int/S122/2.0" xmlns:S100="http://www.iho.int/s100gml/5.0"
@@ -98,4 +101,38 @@ test('draws the instructions on the dataset geometry', () => {
     ['MultiLineString', 'Point']
   )
   assert.deepEqual([...groups], [31020])
+})
+
+test('draws an item on its augmented point or the spatials it references', () => {
+  const ds = readGml(DATASET)
+  const instructions = new Map([
+    [
+      'MPA1',
+      'ViewingGroup:31020;AugmentedPoint:GeographicCRS,170,-20;PointInstruction:MPAPoint;' +
+        'ClearGeometry;SpatialReference:Point|MPA2;PointInstruction:MPAPoint;' +
+        'ClearGeometry;SpatialReference:Curve|MPA1#1;LineStyle:_simple_,5.4,0.64,CHGRN;LineInstruction:_simple_'
+    ]
+  ])
+  const { features } = buildGmlFeatures(ds.features, instructions)
+  const lonLat = (c: number[]) => toLonLat(c).map((v) => Math.round(v * 10) / 10)
+  const [augmented, referenced, ring] = features.map((f) => f.getGeometry())
+  assert.ok(augmented instanceof Point && referenced instanceof Point)
+  assert.deepEqual(lonLat(augmented.getCoordinates()), [170, -20])
+  assert.deepEqual(lonLat(referenced.getCoordinates()), [166.2, -22.1])
+  assert.ok(ring instanceof LineString)
+  assert.equal(ring.getCoordinates().length, 4)
+})
+
+test('leaves out a feature whose geometry it cannot read, and says so', () => {
+  const ds = readGml(
+    DATASET.replace(
+      '<S100:Point gml:id="p1"><gml:pos>-22.1 166.2</gml:pos></S100:Point>',
+      '<gml:Circle gml:id="c1"><gml:posList>-22.1 166.2 -22.2 166.3 -22.1 166.4</gml:posList></gml:Circle>'
+    )
+  )
+  assert.deepEqual(
+    ds.features.map((f) => f.id),
+    ['MPA1']
+  )
+  assert.deepEqual(ds.errors, ['MarineProtectedArea MPA2: geometry not read'])
 })
