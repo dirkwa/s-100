@@ -29,15 +29,19 @@ export function openS104(bytes: Uint8Array): Promise<S104Dataset> {
   })
 }
 
-interface Levels {
-  /** Metres above the file's `verticalDatum` per node, one array per time or asked a time at a time; NaN where there is no data. */
-  heights: StepValues
-  /** A `WaterLevelTrend` per node, per time as `heights`; worked out from the heights where left out. */
-  trends?: StepValues<Uint8Array>
+interface Levels<H, T> {
+  /** Metres above the file's `verticalDatum` per node, per time; NaN where there is no data. */
+  heights: H
+  /** A `WaterLevelTrend` per node, per time; worked out from the heights where left out. */
+  trends?: T
 }
 
-/** One feature instance of an S-104 file; S-104 2.0 has water levels on a regular grid only. */
-export interface WaterLevelSeries extends Levels {
+/**
+ * One feature instance of an S-104 file; S-104 2.0 has water levels on a
+ * regular grid only. Its values are one array per time, or a function asked
+ * for each time once, in order.
+ */
+export interface WaterLevelSeries extends Levels<StepValues, StepValues<Uint8Array>> {
   grid: Grid
   times: string[]
   dataDynamicity: TimeSeriesOutput['dataDynamicity']
@@ -53,7 +57,8 @@ interface WaterLevelFileOptions {
 }
 
 /** An S-104 file with one feature instance. */
-export interface WaterLevelOutput extends TimeSeriesOutput, Levels, WaterLevelFileOptions {}
+export interface WaterLevelOutput
+  extends TimeSeriesOutput, Levels<Float32Array[], Uint8Array[]>, WaterLevelFileOptions {}
 
 /** An S-104 file with several feature instances, such as one per data source. */
 export interface WaterLevelFile extends WaterLevelFileOptions {
@@ -109,7 +114,7 @@ export async function writeS104(output: WaterLevelOutput | WaterLevelFile): Prom
           closure: 'closedInterval'
         },
         dtype: '<f',
-        values: (t, s) => heights[s](t),
+        values: (t, s = 0) => heights[s](t),
         precision: file.precision,
         range: { min: 'minDatasetHeight', max: 'maxDatasetHeight', dtype: '<f' }
       },
@@ -125,7 +130,7 @@ export async function writeS104(output: WaterLevelOutput | WaterLevelFile): Prom
           closure: ''
         },
         dtype: '<B',
-        values: (t, s) => trends[s](t)
+        values: (t, s = 0) => trends[s](t)
       }
     ],
     uncertainty: ['uncertainty']
@@ -179,7 +184,8 @@ function keptAround(heightAt: (time: number) => Float32Array): (time: number) =>
   return (time) => {
     let heights = kept.get(time)
     if (heights === undefined) {
-      heights = heightAt(time)
+      // A copy, as a function may fill the same array for every time.
+      heights = heightAt(time).slice()
       kept.set(time, heights)
       for (const t of kept.keys()) {
         if (t < time - 2) {

@@ -41,11 +41,11 @@ export type CurrentDepth =
       verticalDatum: number
     }
 
-interface Currents {
-  /** Knots per node, one array per time or asked a time at a time; NaN where there is no data. */
-  speeds: StepValues
-  /** Degrees true the current flows towards, per node, as `speeds`; NaN where there is no data. */
-  directions: StepValues
+interface Currents<V> {
+  /** Knots per node, per time; NaN where there is no data. */
+  speeds: V
+  /** Degrees true the current flows towards, per node, per time; NaN where there is no data. */
+  directions: V
 }
 
 /** Values are rounded to multiples of these before they are written, so that they compress better. */
@@ -57,10 +57,11 @@ export interface CurrentPrecision {
 }
 
 /** One feature instance of an S-111 file, on a grid or at fixed stations. */
-export type SurfaceCurrentSeries = TimeSeriesInstance & Currents
+/** Its values are one array per time, or a function asked for each time once, in order. */
+export type SurfaceCurrentSeries = TimeSeriesInstance & Currents<StepValues>
 
 /** An S-111 file with one feature instance on a grid. */
-export interface SurfaceCurrentOutput extends TimeSeriesOutput, Currents {
+export interface SurfaceCurrentOutput extends TimeSeriesOutput, Currents<Float32Array[]> {
   depth: CurrentDepth
   precision?: CurrentPrecision
 }
@@ -129,7 +130,7 @@ export async function writeS111(
           closure: 'geSemiInterval'
         },
         dtype: '<f',
-        values: (t, s) => speeds[s](t),
+        values: (t, s = 0) => speeds[s](t),
         precision: precision?.speed,
         range: { min: 'minDatasetCurrentSpeed', max: 'maxDatasetCurrentSpeed', dtype: '<d' }
       },
@@ -145,7 +146,7 @@ export async function writeS111(
           closure: 'closedInterval'
         },
         dtype: '<f',
-        values: (t, s) => directions[s](t),
+        values: (t, s = 0) => directions[s](t),
         precision: precision?.direction,
         period: 360
       }

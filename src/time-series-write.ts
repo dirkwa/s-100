@@ -98,7 +98,7 @@ export interface Member {
   attribute: FeatureAttribute
   dtype: '<f' | '<B'
   /** The values of every node of feature instance `series` (0 for the first) at a time; asked once per time, in order. */
-  values: (time: number, series: number) => Float32Array | Uint8Array
+  values: (time: number, series?: number) => Float32Array | Uint8Array
   /** Float values are rounded to multiples of this, so that they compress better. */
   precision?: number
   /** Rounded values reaching this wrap to 0, as directions do at 360. */
@@ -429,8 +429,10 @@ function member(
       written[i] = FILL
       continue
     }
-    if (precision !== undefined) {
-      v = Math.round(v / precision) * precision
+    // A precision finer than the value can hold leaves the value as it is.
+    const steps = precision === undefined ? NaN : Math.round(v / precision)
+    if (precision !== undefined && Number.isFinite(steps)) {
+      v = steps * precision
       if (period !== undefined && v >= period) {
         v -= period
       }

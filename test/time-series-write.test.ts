@@ -271,23 +271,31 @@ test('writes one feature instance per series', async () => {
 test('asks for the values a time at a time, each once and in order', async () => {
   const asked: number[] = []
   const all = [heights(0), heights(0.5), heights(0.6)]
+  // One array filled again for every time, as a streaming source may do.
+  const buffer = new Float32Array(6)
   const ds = await openS104(
     await writeS104({
-      grid,
-      times,
       issued,
-      dataDynamicity: DataDynamicity.HydrodynamicForecast,
       verticalDatum: 23,
-      heights: (t) => {
-        asked.push(t)
-        return all[t]
-      }
+      series: [
+        {
+          grid,
+          times,
+          dataDynamicity: DataDynamicity.HydrodynamicForecast,
+          heights: (t) => {
+            asked.push(t)
+            buffer.set(all[t])
+            return buffer
+          }
+        }
+      ]
     })
   )
   try {
     assert.deepEqual(asked, [0, 1, 2])
     const fromArrays = waterLevelTrends(all, times, 0.2)
     for (let t = 0; t < times.length; t++) {
+      assert.deepEqual(Array.from(ds.series[0].read(t).height), Array.from(all[t]))
       assert.deepEqual(Array.from(ds.series[0].read(t).trend), Array.from(fromArrays[t]))
     }
   } finally {
@@ -319,6 +327,20 @@ test('rounds values to the precision asked for', async () => {
   }
   const container = await containerAttributes(bytes, 'SurfaceCurrent')
   assert.equal(Number(number(container('maxDatasetCurrentSpeed')).toFixed(4)), 2)
+})
+
+test('keeps values a precision too fine for them cannot round', async () => {
+  const ds = await openS104(
+    await waterLevels({
+      heights: [heights(0), heights(0), heights(0)],
+      precision: Number.MIN_VALUE
+    })
+  )
+  try {
+    assert.deepEqual(Array.from(ds.series[0].read(0).height), Array.from(heights(0)))
+  } finally {
+    ds.close()
+  }
 })
 
 test('refuses mixed layouts, stations without positions and a bad precision', async () => {
