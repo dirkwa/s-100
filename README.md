@@ -132,7 +132,8 @@ The catalogue and the data are not in this repository.
    at tag `v2.1.0`, and `S-101FC/version 2.1.0/` of
    [S-101-Documentation-and-FC](https://github.com/iho-ohi/S-101-Documentation-and-FC).
    The IHO allows them to be passed on unmodified with the notice below.
-2. `S101_PC=<path to PortrayalCatalog> S101_FC=<path to the feature catalogue XML> npm run assets`.
+2. `S101_PC="<path to PortrayalCatalog>" S101_FC="<path to the feature catalogue XML>" npm run assets`
+   (quoted: the feature catalogue's folder name has a space).
 3. Sample data: the Canadian Hydrographic Service's unencrypted S-100
    datasets; put `.000` cells in `demo/data/` and list them in
    `demo/index.html`.
