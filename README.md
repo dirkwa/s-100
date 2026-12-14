@@ -129,7 +129,7 @@ The catalogue and the data are not in this repository.
 1. Portrayal and feature catalogue: clone
    [OpenS100](https://github.com/S-100ExpertTeam/OpenS100) (MPL-2.0); they
    are in `ProgramData/PC/S101_Portrayal` and `ProgramData/FC/S-101_FC.xml`.
-   The licence of the IHO catalogues themselves is still to be confirmed.
+   The IHO allows them to be passed on unmodified with the notice below.
 2. `S101_PC=<path to S101_Portrayal> S101_FC=<path to S-101_FC.xml> npm run assets`.
 3. Sample data: the Canadian Hydrographic Service's unencrypted S-100
    datasets; put `.000` cells in `demo/data/` and list them in
@@ -141,6 +141,16 @@ The catalogue and the data are not in this repository.
 
 `tools/bench.ts` runs the demo in Playwright, optionally CPU throttled:
 `node tools/bench.ts <cell> <throttle> <tag>`.
+
+## IHO material
+
+The S-101 portrayal and feature catalogues are IHO material. Anything that
+ships or uses them carries this notice (also in [`NOTICE`](NOTICE)):
+
+> Material from IHO S-101 ENC Product Specification Edition 2.1.0. – November 2026 (Portrayal Catalogue & Feature Catalogue) is reproduced with the permission of the IHO Secretariat (Permission No 17/2026) acting for the International Hydrographic Organization (IHO), which does not accept responsibility for the correctness of the material as reproduced: in case of doubt, the IHO's authentic text shall prevail. The incorporation of material sourced from IHO shall not be construed as constituting an endorsement by IHO of this product.
+
+The official version of both catalogues is the one in the
+[IHO GI Registry](https://registry.iho.int).
 
 ## Licence
 

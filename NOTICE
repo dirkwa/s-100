@@ -1,0 +1,18 @@
+s-100
+Copyright the s-100 contributors, licensed under the Apache License 2.0.
+
+The IHO S-101 portrayal catalogue and feature catalogue that this library
+runs are IHO material, not part of this package. Products that ship or use
+them carry this notice:
+
+Material from IHO S-101 ENC Product Specification Edition 2.1.0. – November
+2026 (Portrayal Catalogue & Feature Catalogue) is reproduced with the
+permission of the IHO Secretariat (Permission No 17/2026) acting for the
+International Hydrographic Organization (IHO), which does not accept
+responsibility for the correctness of the material as reproduced: in case of
+doubt, the IHO's authentic text shall prevail. The incorporation of material
+sourced from IHO shall not be construed as constituting an endorsement by
+IHO of this product.
+
+The official version of both catalogues is the one in the IHO GI Registry
+(https://registry.iho.int).
