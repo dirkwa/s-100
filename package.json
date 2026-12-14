@@ -31,7 +31,8 @@
   },
   "files": [
     "dist",
-    "lua"
+    "lua",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22.18"
