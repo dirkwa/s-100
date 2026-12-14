@@ -329,7 +329,7 @@ test('rounds values to the precision asked for', async () => {
   assert.equal(Number(number(container('maxDatasetCurrentSpeed')).toFixed(4)), 2)
 })
 
-test('keeps values a precision too fine for them cannot round', async () => {
+test('keeps values that rounding would lose to the float32 range', async () => {
   const ds = await openS104(
     await waterLevels({
       heights: [heights(0), heights(0), heights(0)],
@@ -340,6 +340,15 @@ test('keeps values a precision too fine for them cannot round', async () => {
     assert.deepEqual(Array.from(ds.series[0].read(0).height), Array.from(heights(0)))
   } finally {
     ds.close()
+  }
+  const largest = Float32Array.from([3.4e38, 1, 1, 1, 1, 1])
+  const coarse = await openS104(
+    await waterLevels({ heights: [largest, largest, largest], precision: 2e38 })
+  )
+  try {
+    assert.equal(coarse.series[0].read(0).height[0], Math.fround(3.4e38), 'no rounding to Infinity')
+  } finally {
+    coarse.close()
   }
 })
 

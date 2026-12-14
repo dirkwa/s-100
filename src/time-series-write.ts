@@ -429,13 +429,11 @@ function member(
       written[i] = FILL
       continue
     }
-    // A precision finer than the value can hold leaves the value as it is.
+    // A precision the value cannot be rounded to in float32 leaves the value as it is.
     const steps = precision === undefined ? NaN : Math.round(v / precision)
-    if (precision !== undefined && Number.isFinite(steps)) {
-      v = steps * precision
-      if (period !== undefined && v >= period) {
-        v -= period
-      }
+    const rounded = precision === undefined ? NaN : Math.fround(steps * precision)
+    if (Number.isFinite(rounded)) {
+      v = period !== undefined && rounded >= period ? rounded - period : rounded
     }
     written[i] = v
     if (written[i] < range.min) range.min = written[i]
