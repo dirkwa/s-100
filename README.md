@@ -54,6 +54,15 @@ Not for navigation.
   water level trend left out is worked out from the neighbouring times.
   h5wasm writes no enumeration types, so the enumerated attributes hold
   their integer codes; GDAL reads the files all the same.
+  - A file can hold several feature instances (`series`), such as one per
+    data source, each with its own times and `dataDynamicity`.
+  - S-111 can also be written at fixed stations (data coding format 1,
+    one group per time), which this reader reads and GDAL does not; S-104
+    2.0 has water levels on a grid only.
+  - Values can be given as a function of the time, asked once per time in
+    order, so a long forecast never sits in memory whole, and rounded to a
+    `precision` so that they compress better (h5wasm deflates without the
+    shuffle filter, as it applies one filter to a dataset).
 - `src/xslt.ts`: runs an XSLT portrayal catalogue (the S-104, S-111 and
   S-122 catalogues are written so) unchanged, with
   [xslt-processor](https://github.com/DesignLiquido/xslt-processor), and
