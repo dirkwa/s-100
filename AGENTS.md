@@ -85,7 +85,7 @@ navigation.
   S-101 portrayal and feature catalogues are IHO material; the IHO allows
   passing them on unmodified (Permission No 17/2026) with the notice in
   `NOTICE`, which every product shipping or using them must show. They are
-  read from OpenS100 or the IHO registry by whoever runs `catalogue.ts`.
+  read from the IHO's repositories (Edition 2.1.0) or the IHO registry by whoever runs `catalogue.ts`.
   Never commit them, their packed output (`demo/assets`) or cells
   (`demo/data`); test fixtures are made up.
 - **The rules see the dataset only through `host.lua`.** A rule that needs

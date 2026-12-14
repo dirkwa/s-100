@@ -126,11 +126,13 @@ as straight segments only).
 
 The catalogue and the data are not in this repository.
 
-1. Portrayal and feature catalogue: clone
-   [OpenS100](https://github.com/S-100ExpertTeam/OpenS100) (MPL-2.0); they
-   are in `ProgramData/PC/S101_Portrayal` and `ProgramData/FC/S-101_FC.xml`.
+1. Portrayal and feature catalogue, Edition 2.1.0, from the IHO's own
+   repositories: `PortrayalCatalog` of
+   [S-101_Portrayal-Catalogue](https://github.com/iho-ohi/S-101_Portrayal-Catalogue)
+   at tag `v2.1.0`, and `S-101FC/version 2.1.0/` of
+   [S-101-Documentation-and-FC](https://github.com/iho-ohi/S-101-Documentation-and-FC).
    The IHO allows them to be passed on unmodified with the notice below.
-2. `S101_PC=<path to S101_Portrayal> S101_FC=<path to S-101_FC.xml> npm run assets`.
+2. `S101_PC=<path to PortrayalCatalog> S101_FC=<path to the feature catalogue XML> npm run assets`.
 3. Sample data: the Canadian Hydrographic Service's unencrypted S-100
    datasets; put `.000` cells in `demo/data/` and list them in
    `demo/index.html`.
