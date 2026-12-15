@@ -2,8 +2,8 @@
 import { fillToNaN, readMembers } from './hdf5.ts'
 import { openTimeSeries } from './time-series.ts'
 import type { TimeSeriesDataset } from './time-series.ts'
-import { FILL, writeTimeSeries } from './time-series-write.ts'
-import type { TimeSeriesOutput } from './time-series-write.ts'
+import { FILL, stepValues, writeTimeSeries } from './time-series-write.ts'
+import type { StepValues, TimeSeriesInstance, TimeSeriesOutput } from './time-series-write.ts'
 
 export interface SurfaceCurrent {
   /** Knots; NaN where there is no data. */
@@ -41,12 +41,38 @@ export type CurrentDepth =
       verticalDatum: number
     }
 
-export interface SurfaceCurrentOutput extends TimeSeriesOutput {
+interface Currents<V> {
+  /** Knots per node, per time; NaN where there is no data. */
+  speeds: V
+  /** Degrees true the current flows towards, per node, per time; NaN where there is no data. */
+  directions: V
+}
+
+/** Values are rounded to multiples of these before they are written, so that they compress better. */
+export interface CurrentPrecision {
+  /** Knots, such as 0.01. */
+  speed?: number
+  /** Degrees, such as 1. */
+  direction?: number
+}
+
+/** One feature instance of an S-111 file, on a grid or at fixed stations. */
+/** Its values are one array per time, or a function asked for each time once, in order. */
+export type SurfaceCurrentSeries = TimeSeriesInstance & Currents<StepValues>
+
+/** An S-111 file with one feature instance on a grid. */
+export interface SurfaceCurrentOutput extends TimeSeriesOutput, Currents<Float32Array[]> {
   depth: CurrentDepth
-  /** Knots per node, one array per time; NaN where there is no data. */
-  speeds: Float32Array[]
-  /** Degrees true the current flows towards, per node, one array per time; NaN where there is no data. */
-  directions: Float32Array[]
+  precision?: CurrentPrecision
+}
+
+/** An S-111 file with several feature instances, such as one per data source. */
+export interface SurfaceCurrentFile {
+  /** When the dataset was issued, as an ISO 8601 UTC time. */
+  issued: string
+  depth: CurrentDepth
+  series: SurfaceCurrentSeries[]
+  precision?: CurrentPrecision
 }
 
 const HEIGHT_OR_DEPTH = 1
@@ -57,22 +83,17 @@ const S100_DATUM = 1
 const DISCRETE = 10
 const COMMON_POINT_HIGH = 3
 
-/** Writes an S-111 2.0 dataset on a regular grid as HDF5 bytes, for `openS111` and GDAL alike. */
-export async function writeS111(output: SurfaceCurrentOutput): Promise<Uint8Array> {
-  const { speeds, directions, depth } = output
-  if (speeds.length !== output.times.length || directions.length !== output.times.length) {
-    throw new Error(
-      `speeds and directions must hold one array for each of the ${String(output.times.length)} times`
-    )
-  }
-  let min = Infinity
-  let max = -Infinity
-  for (const s of speeds) {
-    for (const v of s) {
-      if (v < min) min = v
-      if (v > max) max = v
-    }
-  }
+/**
+ * Writes an S-111 2.0 dataset as HDF5 bytes, for `openS111` and, on a
+ * grid, GDAL alike.
+ */
+export async function writeS111(
+  output: SurfaceCurrentOutput | SurfaceCurrentFile
+): Promise<Uint8Array> {
+  const file = 'series' in output ? output : { ...output, series: [output] }
+  const { depth, precision } = file
+  const speeds = file.series.map((s) => stepValues(s.speeds, s.times.length, 'speed'))
+  const directions = file.series.map((s) => stepValues(s.directions, s.times.length, 'direction'))
   const vertical =
     depth.kind === 'heightOrDepth'
       ? [
@@ -86,19 +107,16 @@ export async function writeS111(output: SurfaceCurrentOutput): Promise<Uint8Arra
           { name: 'depthTypeIndex', value: LAYER_AVERAGE, dtype: '<B' as const },
           { name: 'surfaceCurrentDepth', value: depth.thickness, dtype: '<f' as const }
         ]
-  return await writeTimeSeries(output, {
+  return await writeTimeSeries(file, {
     name: 'SurfaceCurrent',
+    stations: true,
     productSpecification: 'INT.IHO.S-111.2.0',
     rootAttributes: [
       ...vertical,
       { name: 'verticalCoordinateBase', value: ABOVE_DATUM, dtype: '<B' }
     ],
-    containerAttributes: [
-      { name: 'commonPointRule', value: COMMON_POINT_HIGH, dtype: '<B' },
-      { name: 'interpolationType', value: DISCRETE, dtype: '<B' },
-      { name: 'minDatasetCurrentSpeed', value: Number.isFinite(min) ? min : FILL, dtype: '<d' },
-      { name: 'maxDatasetCurrentSpeed', value: Number.isFinite(max) ? max : FILL, dtype: '<d' }
-    ],
+    containerAttributes: [{ name: 'commonPointRule', value: COMMON_POINT_HIGH, dtype: '<B' }],
+    gridAttributes: [{ name: 'interpolationType', value: DISCRETE, dtype: '<B' }],
     members: [
       {
         attribute: {
@@ -112,7 +130,9 @@ export async function writeS111(output: SurfaceCurrentOutput): Promise<Uint8Arra
           closure: 'geSemiInterval'
         },
         dtype: '<f',
-        values: (t) => speeds[t]
+        values: (t, s = 0) => speeds[s](t),
+        precision: precision?.speed,
+        range: { min: 'minDatasetCurrentSpeed', max: 'maxDatasetCurrentSpeed', dtype: '<d' }
       },
       {
         attribute: {
@@ -126,7 +146,9 @@ export async function writeS111(output: SurfaceCurrentOutput): Promise<Uint8Arra
           closure: 'closedInterval'
         },
         dtype: '<f',
-        values: (t) => directions[t]
+        values: (t, s = 0) => directions[s](t),
+        precision: precision?.direction,
+        period: 360
       }
     ],
     uncertainty: ['surfaceCurrentSpeed', 'surfaceCurrentDirection']

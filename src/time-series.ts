@@ -1,5 +1,6 @@
 // Time series coverages (S-100 Part 10c): values for each node at each
-// time, on a regular grid (data coding format 2) or at listed positions (3).
+// time, on a regular grid (data coding format 2) or at listed positions:
+// fixed stations (1) or an ungeorectified grid (3), one group per time.
 // S-104 water levels and S-111 surface currents are both kept this way.
 import type { Dataset, Group } from 'h5wasm'
 import { attr, fillValues, number, openH5, readMembers, text } from './hdf5.ts'
@@ -37,6 +38,7 @@ export interface TimeSeriesDataset<V> {
 /** One time's records as the product's arrays; `fills` holds each attribute's fill value. */
 export type Values<V> = (module: H5Module, records: Dataset, fills: Map<string, number>) => V
 
+const STATIONS = 1
 const GRID = 2
 const POINTS = 3
 // Longitude and latitude in degrees, what `CoverageGeometry` and `bounds` give.
@@ -60,7 +62,7 @@ export async function openTimeSeries<V>(
       throw new Error(`not a ${feature} dataset`)
     }
     const format = number(attr(container.attrs, 'dataCodingFormat'))
-    if (format !== GRID && format !== POINTS) {
+    if (format !== GRID && format !== POINTS && format !== STATIONS) {
       throw new Error(`${feature}: data coding format ${String(format)} is not supported`)
     }
     const crs = attr(file.attrs, 'horizontalCRS')

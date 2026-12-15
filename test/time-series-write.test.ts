@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { openS104, waterLevelTrends, writeS104, WaterLevelTrend } from '../src/s104.ts'
 import { openS111, writeS111 } from '../src/s111.ts'
-import { basicTime, DataDynamicity } from '../src/time-series-write.ts'
+import { basicTime, DataDynamicity, writeTimeSeries } from '../src/time-series-write.ts'
+import { attr, number, openH5 } from '../src/hdf5.ts'
+import type { Group } from 'h5wasm'
 
 const grid = {
   origin: [166.4, -22.3] as [number, number],
@@ -165,4 +167,244 @@ test('writes instants as S-100 basic times', () => {
   assert.equal(basicTime('2026-12-13T01:02:03Z'), '20261213T010203Z')
   assert.equal(basicTime('2026-12-13T12:00:00.250+11:00'), '20261213T010000Z')
   assert.throws(() => basicTime('noon'), /not a time/)
+})
+
+const stations = { longitude: [166.43, 166.45, 167.1], latitude: [-22.27, -22.3, -22.6] }
+
+async function containerAttributes(bytes: Uint8Array, feature: string) {
+  const h5 = await openH5(bytes)
+  try {
+    const { attrs } = h5.file.get(feature) as Group
+    const values = new Map(Object.keys(attrs).map((name) => [name, attr(attrs, name)]))
+    return (name: string) => values.get(name)
+  } finally {
+    h5.close()
+  }
+}
+
+test('writes S-111 at fixed stations, one group per time', async () => {
+  const bytes = await writeS111({
+    issued,
+    depth: { kind: 'layerAverage', thickness: 1 },
+    series: [
+      {
+        stations,
+        times: times.slice(0, 2),
+        dataDynamicity: DataDynamicity.AstronomicalPrediction,
+        speeds: [Float32Array.from([0.5, 1, NaN]), Float32Array.from([0.6, 1.1, 2])],
+        directions: [Float32Array.from([10, 20, NaN]), Float32Array.from([11, 21, 31])]
+      }
+    ]
+  })
+  const ds = await openS111(bytes)
+  try {
+    const [s] = ds.series
+    assert.deepEqual(s.geometry, {
+      kind: 'points',
+      longitude: Float64Array.from(stations.longitude),
+      latitude: Float64Array.from(stations.latitude)
+    })
+    assert.deepEqual(
+      s.bounds.map((v) => Number(v.toFixed(2))),
+      [166.43, -22.6, 167.1, -22.27]
+    )
+    assert.deepEqual(s.times, times.slice(0, 2))
+    assert.deepEqual(Array.from(s.read(1).speed), [0.6, 1.1, 2].map(Math.fround))
+    assert.ok(Number.isNaN(s.read(0).direction[2]))
+  } finally {
+    ds.close()
+  }
+  const container = await containerAttributes(bytes, 'SurfaceCurrent')
+  assert.equal(number(container('dataCodingFormat')), 1)
+  assert.equal(container('interpolationType'), undefined, 'only gridded values interpolate')
+  assert.equal(container('sequencingRule.type'), undefined)
+  assert.equal(number(container('maxDatasetCurrentSpeed')), Math.fround(2))
+})
+
+test('writes one feature instance per series', async () => {
+  const other = {
+    origin: [167, -22.8] as [number, number],
+    spacing: [0.1, 0.1] as [number, number],
+    columns: 2,
+    rows: 1
+  }
+  const bytes = await writeS111({
+    issued,
+    depth: { kind: 'layerAverage', thickness: 1 },
+    series: [
+      {
+        grid,
+        times: times.slice(0, 1),
+        dataDynamicity: DataDynamicity.HydrodynamicForecast,
+        speeds: [new Float32Array(6).fill(1)],
+        directions: [new Float32Array(6)]
+      },
+      {
+        grid: other,
+        times: times.slice(1),
+        dataDynamicity: DataDynamicity.AstronomicalPrediction,
+        speeds: [Float32Array.from([3, 4]), Float32Array.from([5, 6])],
+        directions: [new Float32Array(2), new Float32Array(2)]
+      }
+    ]
+  })
+  const ds = await openS111(bytes)
+  try {
+    assert.equal(ds.series.length, 2)
+    assert.deepEqual(ds.series[1].geometry, { kind: 'grid', ...other })
+    assert.deepEqual(ds.series[1].times, times.slice(1))
+    assert.deepEqual(Array.from(ds.series[1].read(1).speed), [5, 6])
+    assert.deepEqual(
+      ds.series[0].bounds.map((v) => Number(v.toFixed(3))),
+      [166.4, -22.8, 167.1, -22.295],
+      'the file bounds hold every instance'
+    )
+  } finally {
+    ds.close()
+  }
+  const container = await containerAttributes(bytes, 'SurfaceCurrent')
+  assert.equal(number(container('numInstances')), 2)
+  assert.equal(number(container('minDatasetCurrentSpeed')), 1)
+  assert.equal(number(container('maxDatasetCurrentSpeed')), 6)
+})
+
+test('asks for the values a time at a time, each once and in order', async () => {
+  const asked: number[] = []
+  const all = [heights(0), heights(0.5), heights(0.6)]
+  // One array filled again for every time, as a streaming source may do.
+  const buffer = new Float32Array(6)
+  const ds = await openS104(
+    await writeS104({
+      issued,
+      verticalDatum: 23,
+      series: [
+        {
+          grid,
+          times,
+          dataDynamicity: DataDynamicity.HydrodynamicForecast,
+          heights: (t) => {
+            asked.push(t)
+            buffer.set(all[t])
+            return buffer
+          }
+        }
+      ]
+    })
+  )
+  try {
+    assert.deepEqual(asked, [0, 1, 2])
+    const fromArrays = waterLevelTrends(all, times, 0.2)
+    for (let t = 0; t < times.length; t++) {
+      assert.deepEqual(Array.from(ds.series[0].read(t).height), Array.from(all[t]))
+      assert.deepEqual(Array.from(ds.series[0].read(t).trend), Array.from(fromArrays[t]))
+    }
+  } finally {
+    ds.close()
+  }
+})
+
+test('rounds values to the precision asked for', async () => {
+  const bytes = await writeS111({
+    grid,
+    times: times.slice(0, 1),
+    issued,
+    dataDynamicity: DataDynamicity.HydrodynamicForecast,
+    depth: { kind: 'layerAverage', thickness: 1 },
+    precision: { speed: 0.01, direction: 1 },
+    speeds: [Float32Array.from([0.123, 0.126, 2.004, NaN, 0, 1.2345])],
+    directions: [Float32Array.from([359.7, 0.4, 180.5, NaN, 12.49, 90])]
+  })
+  const ds = await openS111(bytes)
+  try {
+    const { speed, direction } = ds.series[0].read(0)
+    assert.deepEqual(
+      Array.from(speed).map((v) => Number(v.toFixed(4))),
+      [0.12, 0.13, 2, NaN, 0, 1.23]
+    )
+    assert.deepEqual(Array.from(direction), [0, 0, 181, NaN, 12, 90], '360 wraps to 0')
+  } finally {
+    ds.close()
+  }
+  const container = await containerAttributes(bytes, 'SurfaceCurrent')
+  assert.equal(Number(number(container('maxDatasetCurrentSpeed')).toFixed(4)), 2)
+})
+
+test('keeps values that rounding would lose to the float32 range', async () => {
+  const ds = await openS104(
+    await waterLevels({
+      heights: [heights(0), heights(0), heights(0)],
+      precision: Number.MIN_VALUE
+    })
+  )
+  try {
+    assert.deepEqual(Array.from(ds.series[0].read(0).height), Array.from(heights(0)))
+  } finally {
+    ds.close()
+  }
+  const largest = Float32Array.from([3.4e38, 1, 1, 1, 1, 1])
+  const coarse = await openS104(
+    await waterLevels({ heights: [largest, largest, largest], precision: 2e38 })
+  )
+  try {
+    assert.equal(coarse.series[0].read(0).height[0], Math.fround(3.4e38), 'no rounding to Infinity')
+  } finally {
+    coarse.close()
+  }
+})
+
+test('refuses mixed layouts, stations without positions and a bad precision', async () => {
+  const at = (s: typeof stations) => ({
+    stations: s,
+    times: times.slice(0, 1),
+    dataDynamicity: DataDynamicity.HydrodynamicForecast,
+    speeds: [new Float32Array(s.longitude.length)],
+    directions: [new Float32Array(s.longitude.length)]
+  })
+  const currents = (
+    series: Parameters<typeof writeS111>[0] extends infer O
+      ? O extends { series: infer S }
+        ? S
+        : never
+      : never
+  ) => writeS111({ issued, depth: { kind: 'layerAverage', thickness: 1 }, series })
+  await assert.rejects(
+    currents([
+      at(stations),
+      {
+        ...at(stations),
+        stations: undefined,
+        grid,
+        speeds: [new Float32Array(6)],
+        directions: [new Float32Array(6)]
+      }
+    ]),
+    /all be on grids or all at stations/
+  )
+  await assert.rejects(
+    currents([at({ longitude: [1, 2], latitude: [1] })]),
+    /2 station longitudes and 1 latitudes/
+  )
+  await assert.rejects(
+    currents([at({ longitude: [1], latitude: [91] })]),
+    /station 0 has no position/
+  )
+  await assert.rejects(currents([]), /no series/)
+  await assert.rejects(
+    waterLevels({ precision: 0 }),
+    /waterLevelHeight: precision must be a positive number/
+  )
+  await assert.rejects(
+    writeTimeSeries(
+      { issued, series: [{ stations, times, dataDynamicity: DataDynamicity.Observation }] },
+      {
+        name: 'WaterLevel',
+        productSpecification: 'INT.IHO.S-104.2.0',
+        rootAttributes: [],
+        containerAttributes: [],
+        members: [],
+        uncertainty: []
+      }
+    ),
+    /INT.IHO.S-104.2.0 has no values at fixed stations/
+  )
 })

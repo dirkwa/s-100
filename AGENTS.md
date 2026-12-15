@@ -60,8 +60,11 @@ navigation.
   a time at a time; `s104.ts` (water levels) and `s111.ts` (surface
   currents) are built on it.
 - `time-series-write.ts` — writes such a coverage on a regular grid as
-  HDF5, laid out as GDAL's S-104/S-111 writers do; `writeS104` (`s104.ts`)
-  and `writeS111` (`s111.ts`) are built on it. h5wasm writes neither
+  HDF5, laid out as GDAL's S-104/S-111 writers do, or at fixed stations
+  (data coding format 1), one feature instance per series, asking for the
+  values a time at a time; `writeS104` (`s104.ts`)
+  and `writeS111` (`s111.ts`) are built on it. h5wasm applies one filter
+  per dataset, so values are deflated without shuffle. h5wasm writes neither
   enumeration types nor variable-length strings inside a compound, so
   enumerations hold their integer codes and Group_F holds fixed-length
   strings. h5wasm's dtypes are struct codes (`<f` float32, `<d` float64):
