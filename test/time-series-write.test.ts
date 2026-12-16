@@ -531,3 +531,13 @@ test('bounds a point on the antimeridian as that point', async () => {
   const atColumn = await antimeridianCurrents([{ grid: column, ...still(2) }])
   assert.deepEqual(await boundsAt(atColumn, '/'), [-180, -18, -180, -17.5])
 })
+
+test('bounds the file by the stations of all instances, not by their boxes', async () => {
+  const spread = { longitude: [-100, 0, 120], latitude: [-10, -10, -10] }
+  const dateline = { longitude: [180], latitude: [-11] }
+  const bytes = await antimeridianCurrents([
+    { stations: spread, ...still(3) },
+    { stations: dateline, ...still(1) }
+  ])
+  assert.deepEqual(await boundsAt(bytes, '/'), [120, -11, 0, -10])
+})

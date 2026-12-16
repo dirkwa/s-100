@@ -324,31 +324,40 @@ function roundOff(degrees: number): number {
   return Math.round(degrees * 1e9) / 1e9
 }
 
-function boundsOf(series: TimeSeriesInstance): Bounds {
+/** The longitudes a series covers: its stations, or its grid's columns. */
+function arcsOf(series: TimeSeriesInstance): Arc[] {
   if (series.stations) {
-    const { longitude, latitude } = series.stations
-    const arcs = Array.from(longitude, (west) => ({ west, span: 0 }))
-    const [west, east] = longitudeBounds(arcs)
+    return Array.from(series.stations.longitude, (west) => ({ west, span: 0 }))
+  }
+  const { origin, spacing, columns } = series.grid
+  return [{ west: origin[0], span: (columns - 1) * spacing[0] }]
+}
+
+function latitudesOf(series: TimeSeriesInstance): [number, number] {
+  if (series.stations) {
+    const { latitude } = series.stations
     let south = Infinity
     let north = -Infinity
     for (let i = 0; i < latitude.length; i++) {
       south = Math.min(south, latitude[i])
       north = Math.max(north, latitude[i])
     }
-    return [west, south, east, north]
+    return [south, north]
   }
-  const { origin, spacing, columns, rows } = series.grid
-  const [west, east] = longitudeBounds([{ west: origin[0], span: (columns - 1) * spacing[0] }])
-  return [west, origin[1], east, origin[1] + (rows - 1) * spacing[1]]
+  const { origin, spacing, rows } = series.grid
+  return [origin[1], origin[1] + (rows - 1) * spacing[1]]
 }
 
-function unionOf(bounds: Bounds[]): Bounds {
-  const arcs = bounds.map(([west, , east]) => ({
+/** Bounds of series together, from what they cover rather than from their own bounds. */
+function boundsOf(series: TimeSeriesInstance[]): Bounds {
+  const [west, east] = longitudeBounds(series.flatMap(arcsOf))
+  const latitudes = series.map(latitudesOf)
+  return [
     west,
-    span: west === -180 && east === 180 ? 360 : (((east - west) % 360) + 360) % 360
-  }))
-  const [west, east] = longitudeBounds(arcs)
-  return [west, Math.min(...bounds.map((b) => b[1])), east, Math.max(...bounds.map((b) => b[3]))]
+    Math.min(...latitudes.map((l) => l[0])),
+    east,
+    Math.max(...latitudes.map((l) => l[1]))
+  ]
 }
 
 function boundAttributes([west, south, east, north]: Bounds): Attribute[] {
@@ -361,8 +370,8 @@ function boundAttributes([west, south, east, north]: Bounds): Attribute[] {
 }
 
 function write(file: H5File, output: TimeSeriesFile, feature: Feature): void {
-  const bounds = output.series.map(boundsOf)
-  const all = unionOf(bounds)
+  const bounds = output.series.map((series) => boundsOf([series]))
+  const all = boundsOf(output.series)
   const issued = basicTime(output.issued)
   setAttributes(file, [
     { name: 'productSpecification', value: feature.productSpecification },
