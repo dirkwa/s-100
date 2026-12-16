@@ -249,25 +249,104 @@ function checkStations({ longitude, latitude }: Stations): void {
 
 type Bounds = [number, number, number, number]
 
+/** A longitude in [-180, 180). */
+function west180(lon: number): number {
+  return lon >= -180 && lon < 180 ? lon : ((((lon + 180) % 360) + 360) % 360) - 180
+}
+
+/** A longitude in (-180, 180]. */
+function east180(lon: number): number {
+  return -west180(-lon)
+}
+
+/** Degrees eastward from `west`, at least 0. */
+interface Arc {
+  west: number
+  span: number
+}
+
+/**
+ * The smallest stretch of longitude holding every arc, as ISO 19115 bounds
+ * (which S-100 uses): both in -180..180, west greater than east where it
+ * crosses the antimeridian.
+ */
+function longitudeBounds(arcs: Arc[]): [number, number] {
+  if (arcs.some((a) => a.span >= 360)) {
+    return [-180, 180]
+  }
+  // Degrees east of the antimeridian, merged where they touch or overlap.
+  const sorted = arcs
+    .map((a) => ({ from: west180(a.west) + 180, span: a.span }))
+    .sort((p, q) => p.from - q.from)
+  const merged: { from: number; to: number }[] = []
+  for (const { from, span } of sorted) {
+    const last = merged[merged.length - 1] as { from: number; to: number } | undefined
+    if (last && from <= last.to) {
+      last.to = Math.max(last.to, from + span)
+    } else {
+      merged.push({ from, to: from + span })
+    }
+  }
+  // An interval reaching past 360 swallows those it wraps onto.
+  for (;;) {
+    const last = merged[merged.length - 1]
+    if (merged.length < 2 || last.to - 360 < merged[0].from) {
+      break
+    }
+    last.to = Math.max(last.to, merged[0].to + 360)
+    merged.shift()
+  }
+  const first = merged[0]
+  const last = merged[merged.length - 1]
+  if (last.to - first.from >= 360) {
+    return [-180, 180]
+  }
+  // The bounds start after the widest gap and end before it.
+  let widest = first.from + 360 - last.to
+  let west = first.from
+  let east = last.to
+  for (let i = 1; i < merged.length; i++) {
+    const gap = merged[i].from - merged[i - 1].to
+    if (gap > widest) {
+      widest = gap
+      west = merged[i].from
+      east = merged[i - 1].to + 360
+    }
+  }
+  // Shifting by 180 and back costs a few ulps; bounds are written as float32.
+  const westBound = west180(roundOff(west - 180))
+  return [westBound, west === east - 360 ? westBound : east180(roundOff(east - 180))]
+}
+
+function roundOff(degrees: number): number {
+  return Math.round(degrees * 1e9) / 1e9
+}
+
 function boundsOf(series: TimeSeriesInstance): Bounds {
   if (series.stations) {
     const { longitude, latitude } = series.stations
-    const bounds: Bounds = [Infinity, Infinity, -Infinity, -Infinity]
-    for (let i = 0; i < longitude.length; i++) {
-      bounds[0] = Math.min(bounds[0], longitude[i])
-      bounds[1] = Math.min(bounds[1], latitude[i])
-      bounds[2] = Math.max(bounds[2], longitude[i])
-      bounds[3] = Math.max(bounds[3], latitude[i])
+    const arcs = Array.from(longitude, (west) => ({ west, span: 0 }))
+    const [west, east] = longitudeBounds(arcs)
+    let south = Infinity
+    let north = -Infinity
+    for (let i = 0; i < latitude.length; i++) {
+      south = Math.min(south, latitude[i])
+      north = Math.max(north, latitude[i])
     }
-    return bounds
+    return [west, south, east, north]
   }
   const { origin, spacing, columns, rows } = series.grid
-  return [
-    origin[0],
-    origin[1],
-    origin[0] + (columns - 1) * spacing[0],
-    origin[1] + (rows - 1) * spacing[1]
-  ]
+  const [west, east] = longitudeBounds([{ west: origin[0], span: (columns - 1) * spacing[0] }])
+  return [west, origin[1], east, origin[1] + (rows - 1) * spacing[1]]
+}
+
+function unionOf(bounds: Bounds[]): Bounds {
+  const arcs = bounds.map(([west, , east]) => ({
+    west,
+    span: west === -180 && east === 180 ? 360 : (((east - west) % 360) + 360) % 360
+  }))
+  const [west, east] = longitudeBounds(arcs)
+  return [west, Math.min(...bounds.map((b) => b[1])), east, Math.max(...bounds.map((b) => b[3]))]
 }
 
 function boundAttributes([west, south, east, north]: Bounds): Attribute[] {
@@ -281,12 +360,7 @@ function boundAttributes([west, south, east, north]: Bounds): Attribute[] {
 
 function write(file: H5File, output: TimeSeriesFile, feature: Feature): void {
   const bounds = output.series.map(boundsOf)
-  const all: Bounds = [
-    Math.min(...bounds.map((b) => b[0])),
-    Math.min(...bounds.map((b) => b[1])),
-    Math.max(...bounds.map((b) => b[2])),
-    Math.max(...bounds.map((b) => b[3]))
-  ]
+  const all = unionOf(bounds)
   const issued = basicTime(output.issued)
   setAttributes(file, [
     { name: 'productSpecification', value: feature.productSpecification },
@@ -346,7 +420,7 @@ function writeInstance(
     { name: 'dataDynamicity', value: series.dataDynamicity, dtype: '<B' },
     ...(grid
       ? [
-          { name: 'gridOriginLongitude', value: grid.origin[0], dtype: '<d' as const },
+          { name: 'gridOriginLongitude', value: west180(grid.origin[0]), dtype: '<d' as const },
           { name: 'gridOriginLatitude', value: grid.origin[1], dtype: '<d' as const },
           { name: 'gridSpacingLongitudinal', value: grid.spacing[0], dtype: '<d' as const },
           { name: 'gridSpacingLatitudinal', value: grid.spacing[1], dtype: '<d' as const },
@@ -377,7 +451,7 @@ function writeInstance(
     positioning.create_dataset({
       name: 'geometryValues',
       data: new Map<string, unknown>([
-        ['longitude', Float64Array.from(stations.longitude)],
+        ['longitude', Float64Array.from(stations.longitude, west180)],
         ['latitude', Float64Array.from(stations.latitude)]
       ]),
       dtype: [
