@@ -315,7 +315,9 @@ function longitudeBounds(arcs: Arc[]): [number, number] {
   }
   // Shifting by 180 and back costs a few ulps; bounds are written as float32.
   const westBound = west180(roundOff(west - 180))
-  return [westBound, west === east - 360 ? westBound : east180(roundOff(east - 180))]
+  // A single longitude keeps one value; the conversions differ at ±180.
+  const point = west === east || west === east - 360
+  return [westBound, point ? westBound : east180(roundOff(east - 180))]
 }
 
 function roundOff(degrees: number): number {

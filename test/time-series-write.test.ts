@@ -517,3 +517,17 @@ test('bounds a grid around the world from -180 to 180', async () => {
   const bytes = await antimeridianCurrents([{ grid: world, ...still(37) }])
   assert.deepEqual(await boundsAt(bytes, '/'), [-180, 0, 180, 0])
 })
+
+test('bounds a point on the antimeridian as that point', async () => {
+  const stations = { longitude: [180], latitude: [-17] }
+  const atStation = await antimeridianCurrents([{ stations, ...still(1) }])
+  assert.deepEqual(await boundsAt(atStation, '/'), [-180, -17, -180, -17])
+  const column = {
+    origin: [-180, -18] as [number, number],
+    spacing: [0.5, 0.5] as [number, number],
+    columns: 1,
+    rows: 2
+  }
+  const atColumn = await antimeridianCurrents([{ grid: column, ...still(2) }])
+  assert.deepEqual(await boundsAt(atColumn, '/'), [-180, -18, -180, -17.5])
+})
