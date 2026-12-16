@@ -249,24 +249,114 @@ function checkStations({ longitude, latitude }: Stations): void {
 
 type Bounds = [number, number, number, number]
 
-function boundsOf(series: TimeSeriesInstance): Bounds {
-  if (series.stations) {
-    const { longitude, latitude } = series.stations
-    const bounds: Bounds = [Infinity, Infinity, -Infinity, -Infinity]
-    for (let i = 0; i < longitude.length; i++) {
-      bounds[0] = Math.min(bounds[0], longitude[i])
-      bounds[1] = Math.min(bounds[1], latitude[i])
-      bounds[2] = Math.max(bounds[2], longitude[i])
-      bounds[3] = Math.max(bounds[3], latitude[i])
-    }
-    return bounds
+/** A longitude in [-180, 180). */
+function west180(lon: number): number {
+  return lon >= -180 && lon < 180 ? lon : ((((lon + 180) % 360) + 360) % 360) - 180
+}
+
+/** A longitude in (-180, 180]. */
+function east180(lon: number): number {
+  return -west180(-lon)
+}
+
+/** Degrees eastward from `west`, at least 0. */
+interface Arc {
+  west: number
+  span: number
+}
+
+/**
+ * The smallest stretch of longitude holding every arc, as ISO 19115 bounds
+ * (which S-100 uses): both in -180..180, west greater than east where it
+ * crosses the antimeridian.
+ */
+function longitudeBounds(arcs: Arc[]): [number, number] {
+  if (arcs.some((a) => a.span >= 360)) {
+    return [-180, 180]
   }
-  const { origin, spacing, columns, rows } = series.grid
+  // Degrees east of the antimeridian, merged where they touch or overlap.
+  const sorted = arcs
+    .map((a) => ({ from: west180(a.west) + 180, span: a.span }))
+    .sort((p, q) => p.from - q.from)
+  const merged: { from: number; to: number }[] = []
+  for (const { from, span } of sorted) {
+    const last = merged[merged.length - 1] as { from: number; to: number } | undefined
+    if (last && from <= last.to) {
+      last.to = Math.max(last.to, from + span)
+    } else {
+      merged.push({ from, to: from + span })
+    }
+  }
+  // An interval reaching past 360 swallows those it wraps onto.
+  for (;;) {
+    const last = merged[merged.length - 1]
+    if (merged.length < 2 || last.to - 360 < merged[0].from) {
+      break
+    }
+    last.to = Math.max(last.to, merged[0].to + 360)
+    merged.shift()
+  }
+  const first = merged[0]
+  const last = merged[merged.length - 1]
+  if (last.to - first.from >= 360) {
+    return [-180, 180]
+  }
+  // The bounds start after the widest gap and end before it.
+  let widest = first.from + 360 - last.to
+  let west = first.from
+  let east = last.to
+  for (let i = 1; i < merged.length; i++) {
+    const gap = merged[i].from - merged[i - 1].to
+    if (gap > widest) {
+      widest = gap
+      west = merged[i].from
+      east = merged[i - 1].to + 360
+    }
+  }
+  // Shifting by 180 and back costs a few ulps; bounds are written as float32.
+  const westBound = west180(roundOff(west - 180))
+  // A single longitude keeps one value; the conversions differ at ±180.
+  const point = west === east || west === east - 360
+  return [westBound, point ? westBound : east180(roundOff(east - 180))]
+}
+
+function roundOff(degrees: number): number {
+  return Math.round(degrees * 1e9) / 1e9
+}
+
+/** The longitudes a series covers: its stations, or its grid's columns. */
+function arcsOf(series: TimeSeriesInstance): Arc[] {
+  if (series.stations) {
+    return Array.from(series.stations.longitude, (west) => ({ west, span: 0 }))
+  }
+  const { origin, spacing, columns } = series.grid
+  return [{ west: origin[0], span: (columns - 1) * spacing[0] }]
+}
+
+function latitudesOf(series: TimeSeriesInstance): [number, number] {
+  if (series.stations) {
+    const { latitude } = series.stations
+    let south = Infinity
+    let north = -Infinity
+    for (let i = 0; i < latitude.length; i++) {
+      south = Math.min(south, latitude[i])
+      north = Math.max(north, latitude[i])
+    }
+    return [south, north]
+  }
+  const { origin, spacing, rows } = series.grid
+  return [origin[1], origin[1] + (rows - 1) * spacing[1]]
+}
+
+/** Bounds of series together, from what they cover rather than from their own bounds. */
+function boundsOf(series: TimeSeriesInstance[]): Bounds {
+  const [west, east] = longitudeBounds(series.flatMap(arcsOf))
+  const latitudes = series.map(latitudesOf)
   return [
-    origin[0],
-    origin[1],
-    origin[0] + (columns - 1) * spacing[0],
-    origin[1] + (rows - 1) * spacing[1]
+    west,
+    Math.min(...latitudes.map((l) => l[0])),
+    east,
+    Math.max(...latitudes.map((l) => l[1]))
   ]
 }
 
@@ -280,13 +370,8 @@ function boundAttributes([west, south, east, north]: Bounds): Attribute[] {
 }
 
 function write(file: H5File, output: TimeSeriesFile, feature: Feature): void {
-  const bounds = output.series.map(boundsOf)
-  const all: Bounds = [
-    Math.min(...bounds.map((b) => b[0])),
-    Math.min(...bounds.map((b) => b[1])),
-    Math.max(...bounds.map((b) => b[2])),
-    Math.max(...bounds.map((b) => b[3]))
-  ]
+  const bounds = output.series.map((series) => boundsOf([series]))
+  const all = boundsOf(output.series)
   const issued = basicTime(output.issued)
   setAttributes(file, [
     { name: 'productSpecification', value: feature.productSpecification },
@@ -346,7 +431,7 @@ function writeInstance(
     { name: 'dataDynamicity', value: series.dataDynamicity, dtype: '<B' },
     ...(grid
       ? [
-          { name: 'gridOriginLongitude', value: grid.origin[0], dtype: '<d' as const },
+          { name: 'gridOriginLongitude', value: west180(grid.origin[0]), dtype: '<d' as const },
           { name: 'gridOriginLatitude', value: grid.origin[1], dtype: '<d' as const },
           { name: 'gridSpacingLongitudinal', value: grid.spacing[0], dtype: '<d' as const },
           { name: 'gridSpacingLatitudinal', value: grid.spacing[1], dtype: '<d' as const },
@@ -377,7 +462,7 @@ function writeInstance(
     positioning.create_dataset({
       name: 'geometryValues',
       data: new Map<string, unknown>([
-        ['longitude', Float64Array.from(stations.longitude)],
+        ['longitude', Float64Array.from(stations.longitude, west180)],
         ['latitude', Float64Array.from(stations.latitude)]
       ]),
       dtype: [

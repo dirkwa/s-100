@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { openS104, waterLevelTrends, writeS104, WaterLevelTrend } from '../src/s104.ts'
 import { openS111, writeS111 } from '../src/s111.ts'
+import type { SurfaceCurrentSeries } from '../src/s111.ts'
 import { basicTime, DataDynamicity, writeTimeSeries } from '../src/time-series-write.ts'
 import { attr, number, openH5 } from '../src/hdf5.ts'
 import type { Group } from 'h5wasm'
@@ -407,4 +408,136 @@ test('refuses mixed layouts, stations without positions and a bad precision', as
     ),
     /INT.IHO.S-104.2.0 has no values at fixed stations/
   )
+})
+
+async function groupAttributes(bytes: Uint8Array, path: string) {
+  const h5 = await openH5(bytes)
+  try {
+    const { attrs } = path === '/' ? h5.file : (h5.file.get(path) as Group)
+    const values = new Map(Object.keys(attrs).map((name) => [name, attr(attrs, name)]))
+    return (name: string) => values.get(name)
+  } finally {
+    h5.close()
+  }
+}
+
+const boundsAt = async (bytes: Uint8Array, path: string) => {
+  const a = await groupAttributes(bytes, path)
+  return [
+    'westBoundLongitude',
+    'southBoundLatitude',
+    'eastBoundLongitude',
+    'northBoundLatitude'
+  ].map((name) => Number(number(a(name)).toFixed(3)))
+}
+
+const antimeridianCurrents = (series: SurfaceCurrentSeries[]) =>
+  writeS111({ issued, depth: { kind: 'layerAverage', thickness: 1 }, series })
+
+const still = (nodes: number) => ({
+  times: times.slice(0, 1),
+  dataDynamicity: DataDynamicity.HydrodynamicForecast,
+  speeds: [new Float32Array(nodes)],
+  directions: [new Float32Array(nodes)]
+})
+
+test('states bounds across the antimeridian with west east of east', async () => {
+  // Fiji: 178.5 E to 179.5 W
+  const across = {
+    origin: [178.5, -18] as [number, number],
+    spacing: [0.5, 0.5] as [number, number],
+    columns: 5,
+    rows: 2
+  }
+  const bytes = await antimeridianCurrents([{ grid: across, ...still(10) }])
+  assert.deepEqual(await boundsAt(bytes, '/'), [178.5, -18, -179.5, -17.5])
+  assert.deepEqual(
+    await boundsAt(bytes, '/SurfaceCurrent/SurfaceCurrent.01'),
+    [178.5, -18, -179.5, -17.5]
+  )
+  const instance = await groupAttributes(bytes, '/SurfaceCurrent/SurfaceCurrent.01')
+  assert.equal(number(instance('gridOriginLongitude')), 178.5)
+})
+
+test('writes longitudes in -180..180', async () => {
+  const east = {
+    origin: [190, -18] as [number, number],
+    spacing: [0.5, 0.5] as [number, number],
+    columns: 2,
+    rows: 1
+  }
+  const bytes = await antimeridianCurrents([{ grid: east, ...still(2) }])
+  const instance = await groupAttributes(bytes, '/SurfaceCurrent/SurfaceCurrent.01')
+  assert.equal(number(instance('gridOriginLongitude')), -170)
+  assert.deepEqual(await boundsAt(bytes, '/'), [-170, -18, -169.5, -18])
+})
+
+test('bounds stations on both sides of the antimeridian by the shorter way', async () => {
+  const stations = { longitude: [179.8, -179.9, 179.5], latitude: [-17, -16.5, -16] }
+  const bytes = await antimeridianCurrents([{ stations, ...still(3) }])
+  assert.deepEqual(await boundsAt(bytes, '/'), [179.5, -17, -179.9, -16])
+  const ds = await openS111(bytes)
+  try {
+    assert.deepEqual(
+      Array.from((ds.series[0].geometry as { longitude: Float64Array }).longitude),
+      stations.longitude
+    )
+  } finally {
+    ds.close()
+  }
+})
+
+test('joins instances on both sides of the antimeridian', async () => {
+  const west = {
+    origin: [179, -18] as [number, number],
+    spacing: [0.5, 0.5] as [number, number],
+    columns: 2,
+    rows: 1
+  }
+  const east = {
+    origin: [-180, -17] as [number, number],
+    spacing: [0.5, 0.5] as [number, number],
+    columns: 3,
+    rows: 1
+  }
+  const bytes = await antimeridianCurrents([
+    { grid: west, ...still(2) },
+    { grid: east, ...still(3) }
+  ])
+  assert.deepEqual(await boundsAt(bytes, '/'), [179, -18, -179, -17])
+})
+
+test('bounds a grid around the world from -180 to 180', async () => {
+  const world = {
+    origin: [-180, 0] as [number, number],
+    spacing: [10, 10] as [number, number],
+    columns: 37,
+    rows: 1
+  }
+  const bytes = await antimeridianCurrents([{ grid: world, ...still(37) }])
+  assert.deepEqual(await boundsAt(bytes, '/'), [-180, 0, 180, 0])
+})
+
+test('bounds a point on the antimeridian as that point', async () => {
+  const stations = { longitude: [180], latitude: [-17] }
+  const atStation = await antimeridianCurrents([{ stations, ...still(1) }])
+  assert.deepEqual(await boundsAt(atStation, '/'), [-180, -17, -180, -17])
+  const column = {
+    origin: [-180, -18] as [number, number],
+    spacing: [0.5, 0.5] as [number, number],
+    columns: 1,
+    rows: 2
+  }
+  const atColumn = await antimeridianCurrents([{ grid: column, ...still(2) }])
+  assert.deepEqual(await boundsAt(atColumn, '/'), [-180, -18, -180, -17.5])
+})
+
+test('bounds the file by the stations of all instances, not by their boxes', async () => {
+  const spread = { longitude: [-100, 0, 120], latitude: [-10, -10, -10] }
+  const dateline = { longitude: [180], latitude: [-11] }
+  const bytes = await antimeridianCurrents([
+    { stations: spread, ...still(3) },
+    { stations: dateline, ...still(1) }
+  ])
+  assert.deepEqual(await boundsAt(bytes, '/'), [120, -11, 0, -10])
 })
