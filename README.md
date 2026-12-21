@@ -155,7 +155,9 @@ const client = new PortrayalClient(new URL('worker.js', base))
 await client.init(catalogue.rules, catalogue.hostLua, new URL(manifest.luaWasm, base).href)
 ```
 
-A worker of the plotter's own loads modules the same way. Types come from
+A browser starts a worker only from the page's own origin, so the provider
+serves the runtime on the plotter's origin, as a Signal K server serves
+both. A worker of the plotter's own loads modules the same way. Types come from
 the package as a dev dependency (`import type`).
 
 ### Safety contour from S-102 depths

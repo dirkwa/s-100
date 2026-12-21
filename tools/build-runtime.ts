@@ -3,10 +3,11 @@
 // for OpenLayers, the Lua engine's WebAssembly and runtime.json.
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { build, type Plugin } from 'esbuild'
 import type { RuntimeManifest } from '../src/runtime.ts'
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const out = process.argv[2] ?? join(root, 'dist/runtime')
 const olRegistry = join(root, 'tools/runtime/ol.ts')
 
