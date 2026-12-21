@@ -167,8 +167,6 @@ can also be written at fixed stations.
 
 ## Not yet
 
-- Symbols along line styles: a line style's dashes and colour are drawn,
-  the symbols it places along the line are not.
 - S-104 and S-111 data coding formats other than 1 (fixed stations), 2
   (regular grid) and 3 (ungeorectified grid): such a dataset is refused.
 - Arcs and circles in GML products: a curve is read as straight segments
