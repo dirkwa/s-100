@@ -5,13 +5,21 @@ import type { S101Dataset } from '../src/s101.ts'
 import { parseInstructions } from '../src/instructions.ts'
 import type Style from 'ol/style/Style.js'
 
-// OpenLayers makes an image element for every icon; Node has none. This one loads at once.
+// OpenLayers makes an image element for every icon; Node has none. This one loads at once, unless
+// a test holds the loads back.
+const heldLoads: (() => void)[] = []
+let holdLoads = false
+let imagesMade = 0
 class LoadedImage {
   onload: (() => void) | null = null
+  constructor() {
+    imagesMade++
+  }
   addEventListener() {}
   removeEventListener() {}
   set src(_: string) {
-    this.onload?.()
+    if (holdLoads) heldLoads.push(() => this.onload?.())
+    else this.onload?.()
   }
 }
 Object.assign(globalThis, { Image: LoadedImage, HTMLImageElement: LoadedImage })
@@ -33,8 +41,15 @@ const catalogue = {
   }
 } as unknown as Catalogue
 
-/** Where a line style's symbols land when its renderer draws `coords` at a pixel ratio of 1. */
-function drawnSymbols(style: Style, coords: number[][] | number[][][]): number[][] {
+/**
+ * Where a line style's symbols land when its renderer draws `coords`, on a canvas of `canvas` pixels
+ * if given; `hit` draws them as hit detection does, at a display pixel ratio of 2.
+ */
+function drawnSymbols(
+  style: Style,
+  coords: number[][] | number[][][],
+  { canvas, hit }: { canvas?: [number, number]; hit?: boolean } = {}
+): number[][] {
   const at: number[][] = []
   let origin = [0, 0]
   let angle = 0
@@ -49,11 +64,14 @@ function drawnSymbols(style: Style, coords: number[][] | number[][][]): number[]
     },
     drawImage() {
       at.push([...origin.map((v) => Math.round(v * 10) / 10), Math.round(angle * 1000) / 1000])
-    }
+    },
+    canvas: canvas && { width: canvas[0], height: canvas[1] }
   }
-  const renderer = style.getRenderer()
+  const renderer = hit ? style.getHitDetectionRenderer() : style.getRenderer()
   assert.ok(renderer)
-  renderer(coords, { context, pixelRatio: 1 } as unknown as Parameters<typeof renderer>[1])
+  renderer(coords, { context, pixelRatio: hit ? 2 : 1 } as unknown as Parameters<
+    typeof renderer
+  >[1])
   return at
 }
 
@@ -129,6 +147,62 @@ test('draws the symbols on every part of a boundary', () => {
     [10, 0]
   ]
   assert.equal(drawnSymbols(symbols, [part, part]).length, 2)
+})
+
+test('places symbols only near the canvas, where they fall along the whole line', () => {
+  const stylist = new Stylist(catalogue, 'Day')
+  const [line] = parseInstructions('ViewingGroup:26010;DrawingPriority:12;LineInstruction:RESARE51')
+  const [, symbols] = stylist.style(line)
+  const far = [
+    [-2e7, 50],
+    [100, 50]
+  ]
+  const clipped = drawnSymbols(symbols, far, { canvas: [100, 100] })
+  assert.ok(clipped.length < 10)
+  const step = 5.1 * PX_PER_MM
+  for (const [x] of clipped) {
+    const fromStart = x + 2e7 - 5.7
+    assert.ok(
+      Math.abs(fromStart / step - Math.round(fromStart / step)) < 0.01,
+      `${x} is off the repeat`
+    )
+    assert.ok(x > -10 && x < 110, `${x} is far off the canvas`)
+  }
+  assert.ok(clipped.some(([x]) => x > 0 && x < 100))
+})
+
+test('hit detection draws the symbols in CSS pixels', () => {
+  const stylist = new Stylist(catalogue, 'Day')
+  const [line] = parseInstructions('ViewingGroup:26010;DrawingPriority:12;LineInstruction:RESARE51')
+  const [, symbols] = stylist.style(line)
+  const coords = [
+    [0, 0],
+    [50, 0]
+  ]
+  assert.deepEqual(drawnSymbols(symbols, coords, { hit: true }), drawnSymbols(symbols, coords))
+})
+
+test('draws a line style symbol once its image has loaded, and asks for a redraw then', () => {
+  const stylist = new Stylist(catalogue, 'Day')
+  let redraws = 0
+  stylist.onPatternReady = () => redraws++
+  const [line] = parseInstructions('ViewingGroup:26010;DrawingPriority:12;LineInstruction:RESARE51')
+  const coords = [
+    [0, 0],
+    [50, 0]
+  ]
+  holdLoads = true
+  try {
+    const [, symbols] = stylist.style(line)
+    assert.deepEqual(drawnSymbols(symbols, coords), [])
+    const made = imagesMade
+    for (const load of heldLoads.splice(0)) load()
+    assert.equal(redraws, 1)
+    assert.equal(drawnSymbols(symbols, coords).length, 3)
+    assert.equal(imagesMade, made)
+  } finally {
+    holdLoads = false
+  }
 })
 
 test('a simple line style has no symbols', () => {

@@ -358,25 +358,32 @@ export class Stylist {
       return icon ? [{ icon, at: modulo(position - phase, ls.interval) }] : []
     })
     if (!marks.length) return undefined
+    const draw = (coords: unknown, ctx: CanvasRenderingContext2D, scale: number) => {
+      const mm = PX_PER_MM * scale
+      for (const { icon, at } of marks) {
+        const img = this.image(icon.src)
+        if (!img) continue
+        const [w, h] = [icon.size[0] * scale, icon.size[1] * scale]
+        const box = canvasBox(ctx, Math.hypot(w, h))
+        for (const path of pixelPaths(coords)) {
+          for (const [x, y, angle] of alongPath(path, at * mm, ls.interval * mm, box)) {
+            ctx.save()
+            ctx.translate(x, y)
+            ctx.rotate(angle)
+            ctx.drawImage(img, -icon.anchor[0] * w, -icon.anchor[1] * h, w, h)
+            ctx.restore()
+          }
+        }
+      }
+    }
     return new Style({
       zIndex: item.priority,
       renderer: (coords, state) => {
-        const mm = PX_PER_MM * state.pixelRatio
-        const ctx = state.context
-        for (const { icon, at } of marks) {
-          const img = this.image(icon.src)
-          if (!img) continue
-          const [w, h] = [icon.size[0] * state.pixelRatio, icon.size[1] * state.pixelRatio]
-          for (const path of pixelPaths(coords)) {
-            for (const [x, y, angle] of alongPath(path, at * mm, ls.interval * mm)) {
-              ctx.save()
-              ctx.translate(x, y)
-              ctx.rotate(angle)
-              ctx.drawImage(img, -icon.anchor[0] * w, -icon.anchor[1] * h, w, h)
-              ctx.restore()
-            }
-          }
-        }
+        draw(coords, state.context, state.pixelRatio)
+      },
+      // Hit detection draws in CSS pixels, while its state still carries the display's pixel ratio.
+      hitDetectionRenderer: (coords, state) => {
+        draw(coords, state.context, 1)
       }
     })
   }
@@ -543,8 +550,26 @@ function pixelPaths(coords: unknown): number[][][] {
   return typeof coords[0][0] === 'number' ? [coords as number[][]] : (coords as number[][][])
 }
 
-/** Points `first`, `first + step`, … pixels along a path, each with the angle of its segment. */
-function alongPath(path: number[][], first: number, step: number): [number, number, number][] {
+/** The canvas, grown by `pad` pixels on each side, or none for a context without one. */
+function canvasBox(ctx: CanvasRenderingContext2D, pad: number): Box | undefined {
+  const canvas = ctx.canvas as HTMLCanvasElement | undefined
+  return canvas ? [-pad, -pad, canvas.width + pad, canvas.height + pad] : undefined
+}
+
+type Box = [number, number, number, number]
+
+/**
+ * Points `first`, `first + step`, … pixels along a path, each with the angle of its segment, left out
+ * outside `box`. OpenLayers keeps a segment's far ends when it crosses the view, so a path can be
+ * much longer than the canvas: the repeats before a segment's visible part are skipped by counting,
+ * which keeps them where they fall along the whole path.
+ */
+function alongPath(
+  path: number[][],
+  first: number,
+  step: number,
+  box?: Box
+): [number, number, number][] {
   const out: [number, number, number][] = []
   let next = first
   let walked = 0
@@ -554,15 +579,49 @@ function alongPath(path: number[][], first: number, step: number): [number, numb
     const dy = path[i][1] - y0
     const length = Math.hypot(dx, dy)
     if (!length) continue
-    const angle = Math.atan2(dy, dx)
-    while (next <= walked + length) {
-      const t = (next - walked) / length
-      out.push([x0 + dx * t, y0 + dy * t, angle])
-      next += step
+    const inside = box ? clip(x0, y0, dx, dy, box) : [0, 1]
+    if (inside) {
+      const start = walked + inside[0] * length
+      if (next < start) next += Math.ceil((start - next) / step) * step
+      const angle = Math.atan2(dy, dx)
+      const end = walked + inside[1] * length
+      while (next <= end) {
+        const t = (next - walked) / length
+        out.push([x0 + dx * t, y0 + dy * t, angle])
+        next += step
+      }
     }
     walked += length
   }
   return out
+}
+
+/** The part of the segment from (x0, y0) by (dx, dy) inside `box`, as fractions of it (Liang-Barsky). */
+function clip(
+  x0: number,
+  y0: number,
+  dx: number,
+  dy: number,
+  box: Box
+): [number, number] | undefined {
+  let t0 = 0
+  let t1 = 1
+  const edges: [number, number][] = [
+    [-dx, x0 - box[0]],
+    [dx, box[2] - x0],
+    [-dy, y0 - box[1]],
+    [dy, box[3] - y0]
+  ]
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return undefined
+    } else if (p < 0) {
+      t0 = Math.max(t0, q / p)
+    } else {
+      t1 = Math.min(t1, q / p)
+    }
+  }
+  return t0 <= t1 ? [t0, t1] : undefined
 }
 
 function modulo(a: number, b: number): number {
