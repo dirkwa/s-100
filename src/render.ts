@@ -364,7 +364,12 @@ export class Stylist {
         const img = this.image(icon.src)
         if (!img) continue
         const [w, h] = [icon.size[0] * scale, icon.size[1] * scale]
-        const box = canvasBox(ctx, Math.hypot(w, h))
+        // The farthest corner from the pivot, which can lie outside the symbol's viewBox.
+        const reach = Math.hypot(
+          Math.max(Math.abs(icon.anchor[0]), Math.abs(1 - icon.anchor[0])) * w,
+          Math.max(Math.abs(icon.anchor[1]), Math.abs(1 - icon.anchor[1])) * h
+        )
+        const box = canvasBox(ctx, reach)
         for (const path of pixelPaths(coords)) {
           for (const [x, y, angle] of alongPath(path, at * mm, ls.interval * mm, box)) {
             ctx.save()

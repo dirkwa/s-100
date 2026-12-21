@@ -171,6 +171,24 @@ test('places symbols only near the canvas, where they fall along the whole line'
   assert.ok(clipped.some(([x]) => x > 0 && x < 100))
 })
 
+test('keeps a symbol whose pivot lies far outside it when the symbol reaches the canvas', () => {
+  const offset = {
+    ...catalogue,
+    symbols: { ...catalogue.symbols, EMRESAR1: '<svg viewBox="10 0 1 1"></svg>' },
+    lineStyles: {
+      RESARE51: { ...catalogue.lineStyles.RESARE51, dashes: [], symbols: [['EMRESAR1', 0]] }
+    }
+  } as unknown as Catalogue
+  const stylist = new Stylist(offset, 'Day')
+  const [line] = parseInstructions('ViewingGroup:26010;DrawingPriority:12;LineInstruction:RESARE51')
+  const [, symbols] = stylist.style(line)
+  const path = [
+    [-30, 50],
+    [-10, 50]
+  ]
+  assert.ok(drawnSymbols(symbols, path, { canvas: [100, 100] }).length > 0)
+})
+
 test('hit detection draws the symbols in CSS pixels', () => {
   const stylist = new Stylist(catalogue, 'Day')
   const [line] = parseInstructions('ViewingGroup:26010;DrawingPriority:12;LineInstruction:RESARE51')
