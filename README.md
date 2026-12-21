@@ -115,6 +115,49 @@ cells. `portrayal-cache` gives a key and a compact form for a cell's
 portrayal, for a page that keeps portrayals (in IndexedDB, say) instead of
 running the rules again; `client.parse` then reads the cell alone.
 
+### Load it at run time from a chart provider (browser)
+
+A plotter can draw with the library its chart provider ships instead of
+bundling it, so a fix reaches the boat with the chart provider's update.
+`dist/runtime/` (`@dirkwa/s-100/runtime/*`) holds every module above as an
+ES module of its own, `glue.wasm`, and `runtime.json`
+(`RuntimeManifest` in `runtime`): `api` (the major version), `version`,
+`modules` and `luaWasm`. A provider serves the folder; the plotter loads
+from it:
+
+```ts
+const base = new URL('runtime/1.5.0/', cellListUrl) // as the provider names it
+const manifest = await (await fetch(new URL('runtime.json', base))).json()
+if (manifest.api !== 1) throw new Error('unsupported S-100 runtime')
+const load = (m: string) => import(/* @vite-ignore */ new URL(`${m}.js`, base).href)
+
+// The runtime carries no OpenLayers: render draws with the page's classes.
+const { useOpenLayers } = await load('ol')
+useOpenLayers({
+  Feature,
+  Point,
+  MultiPoint,
+  LineString,
+  MultiLineString,
+  Polygon,
+  Circle,
+  fromLonLat,
+  toLonLat,
+  Fill,
+  Icon,
+  Stroke,
+  Style,
+  Text
+})
+const { buildFeatures, Stylist } = await load('render')
+const { PortrayalClient } = await load('portray-client')
+const client = new PortrayalClient(new URL('worker.js', base))
+await client.init(catalogue.rules, catalogue.hostLua, new URL(manifest.luaWasm, base).href)
+```
+
+A worker of the plotter's own loads modules the same way. Types come from
+the package as a dev dependency (`import type`).
+
 ### Safety contour from S-102 depths
 
 ```ts
