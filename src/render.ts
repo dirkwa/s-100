@@ -255,6 +255,8 @@ export class Stylist {
   private readonly colors: Record<string, string>
   private readonly css: string
   private readonly styles = new Map<string, Style[]>()
+  private readonly images = new Map<string, HTMLImageElement>()
+  private readonly loaded = new WeakSet<HTMLImageElement>()
   private readonly icons = new Map<
     string,
     { src: string; anchor: [number, number]; size: [number, number] }
@@ -327,7 +329,57 @@ export class Stylist {
     return pat
   }
 
+  /** Called once an area fill's pattern or a line style's symbol has loaded, so the layer can draw again. */
   onPatternReady?: () => void
+
+  private image(src: string): HTMLImageElement | undefined {
+    let img = this.images.get(src)
+    if (!img) {
+      const created = new Image()
+      img = created
+      this.images.set(src, created)
+      created.onload = () => {
+        this.loaded.add(created)
+        this.onPatternReady?.()
+      }
+      created.src = src
+    }
+    return this.loaded.has(img) ? img : undefined
+  }
+
+  /** The symbols a catalogue line style repeats along the line, turned with it. */
+  private lineSymbols(item: DrawItem): Style | undefined {
+    const ls = item.ref === '_simple_' ? undefined : this.cat.lineStyles[item.ref]
+    if (!ls?.symbols.length || !(ls.interval > 0)) return undefined
+    // The stroke's dash pattern starts at the first dash, so the symbols shift with it.
+    const phase = ls.dashes[0]?.[0] ?? 0
+    const marks = ls.symbols.flatMap(([name, position]) => {
+      const icon = this.icon(name)
+      return icon ? [{ icon, at: modulo(position - phase, ls.interval) }] : []
+    })
+    if (!marks.length) return undefined
+    return new Style({
+      zIndex: item.priority,
+      renderer: (coords, state) => {
+        const mm = PX_PER_MM * state.pixelRatio
+        const ctx = state.context
+        for (const { icon, at } of marks) {
+          const img = this.image(icon.src)
+          if (!img) continue
+          const [w, h] = [icon.size[0] * state.pixelRatio, icon.size[1] * state.pixelRatio]
+          for (const path of pixelPaths(coords)) {
+            for (const [x, y, angle] of alongPath(path, at * mm, ls.interval * mm)) {
+              ctx.save()
+              ctx.translate(x, y)
+              ctx.rotate(angle)
+              ctx.drawImage(img, -icon.anchor[0] * w, -icon.anchor[1] * h, w, h)
+              ctx.restore()
+            }
+          }
+        }
+      }
+    })
+  }
 
   style(item: DrawItem): Style[] {
     const key = JSON.stringify([
@@ -435,7 +487,9 @@ export class Stylist {
       case 'line': {
         if (item.augmented) return [this.augmentedStyle(item, item.augmented)]
         const { color, width, dash } = this.lineLook(item)
-        return [new Style({ zIndex, stroke: new Stroke({ color, width, lineDash: dash }) })]
+        const stroke = new Style({ zIndex, stroke: new Stroke({ color, width, lineDash: dash }) })
+        const symbols = this.lineSymbols(item)
+        return symbols ? [stroke, symbols] : [stroke]
       }
       case 'point': {
         const ic = this.icon(item.ref)
@@ -481,6 +535,38 @@ export class Stylist {
         return []
     }
   }
+}
+
+/** The pixel paths a line style renderer gets: one for a line, one per part of a multi-line or boundary. */
+function pixelPaths(coords: unknown): number[][][] {
+  if (!Array.isArray(coords) || !Array.isArray(coords[0])) return []
+  return typeof coords[0][0] === 'number' ? [coords as number[][]] : (coords as number[][][])
+}
+
+/** Points `first`, `first + step`, … pixels along a path, each with the angle of its segment. */
+function alongPath(path: number[][], first: number, step: number): [number, number, number][] {
+  const out: [number, number, number][] = []
+  let next = first
+  let walked = 0
+  for (let i = 1; i < path.length; i++) {
+    const [x0, y0] = path[i - 1]
+    const dx = path[i][0] - x0
+    const dy = path[i][1] - y0
+    const length = Math.hypot(dx, dy)
+    if (!length) continue
+    const angle = Math.atan2(dy, dx)
+    while (next <= walked + length) {
+      const t = (next - walked) / length
+      out.push([x0 + dx * t, y0 + dy * t, angle])
+      next += step
+    }
+    walked += length
+  }
+  return out
+}
+
+function modulo(a: number, b: number): number {
+  return ((a % b) + b) % b
 }
 
 /** Canvas angle of a true bearing, clockwise from east; the layer's canvas applies the view's rotation. */
