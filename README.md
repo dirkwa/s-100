@@ -104,6 +104,8 @@ layer.setStyle((f) => stylist.style(f.get('item') as DrawItem))
 
 // A changed setting portrays the loaded cell again without parsing it.
 const again = await client.rerun(params)
+source.clear(true)
+source.addFeatures(buildFeatures(ds, again.instructions).features)
 ```
 
 Each feature carries its drawing item as `item`, with its viewing groups
@@ -142,8 +144,8 @@ const bytes = await writeS111({
   times,
   dataDynamicity: DataDynamicity.HydrodynamicForecast,
   depth: { kind: 'layerAverage', thickness: 1 },
-  speeds, // knots per node, one Float32Array per time (or a function of the time)
-  directions, // degrees true, the same way
+  speeds, // knots per node, one Float32Array per time
+  directions, // degrees true per node, one Float32Array per time
   precision: { speed: 0.01, direction: 1 }
 })
 
@@ -158,8 +160,10 @@ try {
 
 `writeS104` and `openS104` do the same for water levels. Files on a grid
 are laid out as GDAL 3.13's S-104 and S-111 writers lay them out, so GDAL
-reads them too. A file can hold several feature instances (`series`), and
-S-111 can also be written at fixed stations.
+reads them too. A file can hold several feature instances (`series`); a
+series entry also takes its values as a function of the time, asked once
+per time in order, so a long forecast never sits in memory whole. S-111
+can also be written at fixed stations.
 
 ## Not yet
 
