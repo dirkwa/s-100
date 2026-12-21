@@ -117,7 +117,7 @@ navigation.
 - `npm test` — node's test runner over `test/*.test.ts`
 - `npm run build` — tsc → `dist/` (JavaScript and type declarations)
 - `npm run demo` — build the demo and serve it on port 8765 (needs the
-  catalogue assets, see `README.md`)
+  catalogue assets, see `docs/development.md`)
 
 ## Workflow
 
