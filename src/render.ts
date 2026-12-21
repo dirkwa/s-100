@@ -255,6 +255,8 @@ export class Stylist {
   private readonly colors: Record<string, string>
   private readonly css: string
   private readonly styles = new Map<string, Style[]>()
+  private readonly images = new Map<string, HTMLImageElement>()
+  private readonly loaded = new WeakSet<HTMLImageElement>()
   private readonly icons = new Map<
     string,
     { src: string; anchor: [number, number]; size: [number, number] }
@@ -327,7 +329,69 @@ export class Stylist {
     return pat
   }
 
+  /** Called once an area fill's pattern or a line style's symbol has loaded, so the layer can draw again. */
   onPatternReady?: () => void
+
+  private image(src: string): HTMLImageElement | undefined {
+    let img = this.images.get(src)
+    if (!img) {
+      const created = new Image()
+      img = created
+      this.images.set(src, created)
+      created.onload = () => {
+        this.loaded.add(created)
+        this.onPatternReady?.()
+      }
+      created.src = src
+    }
+    return this.loaded.has(img) ? img : undefined
+  }
+
+  /** The symbols a catalogue line style repeats along the line, turned with it. */
+  private lineSymbols(item: DrawItem): Style | undefined {
+    const ls = item.ref === '_simple_' ? undefined : this.cat.lineStyles[item.ref]
+    if (!ls?.symbols.length || !(ls.interval > 0)) return undefined
+    // The stroke's dash pattern starts at the first dash, so the symbols shift with it.
+    const phase = ls.dashes[0]?.[0] ?? 0
+    const marks = ls.symbols.flatMap(([name, position]) => {
+      const icon = this.icon(name)
+      return icon ? [{ icon, at: modulo(position - phase, ls.interval) }] : []
+    })
+    if (!marks.length) return undefined
+    const draw = (coords: unknown, ctx: CanvasRenderingContext2D, scale: number) => {
+      const mm = PX_PER_MM * scale
+      for (const { icon, at } of marks) {
+        const img = this.image(icon.src)
+        if (!img) continue
+        const [w, h] = [icon.size[0] * scale, icon.size[1] * scale]
+        // The farthest corner from the pivot, which can lie outside the symbol's viewBox.
+        const reach = Math.hypot(
+          Math.max(Math.abs(icon.anchor[0]), Math.abs(1 - icon.anchor[0])) * w,
+          Math.max(Math.abs(icon.anchor[1]), Math.abs(1 - icon.anchor[1])) * h
+        )
+        const box = canvasBox(ctx, reach)
+        for (const path of pixelPaths(coords)) {
+          for (const [x, y, angle] of alongPath(path, at * mm, ls.interval * mm, box)) {
+            ctx.save()
+            ctx.translate(x, y)
+            ctx.rotate(angle)
+            ctx.drawImage(img, -icon.anchor[0] * w, -icon.anchor[1] * h, w, h)
+            ctx.restore()
+          }
+        }
+      }
+    }
+    return new Style({
+      zIndex: item.priority,
+      renderer: (coords, state) => {
+        draw(coords, state.context, state.pixelRatio)
+      },
+      // Hit detection draws in CSS pixels, while its state still carries the display's pixel ratio.
+      hitDetectionRenderer: (coords, state) => {
+        draw(coords, state.context, 1)
+      }
+    })
+  }
 
   style(item: DrawItem): Style[] {
     const key = JSON.stringify([
@@ -435,7 +499,9 @@ export class Stylist {
       case 'line': {
         if (item.augmented) return [this.augmentedStyle(item, item.augmented)]
         const { color, width, dash } = this.lineLook(item)
-        return [new Style({ zIndex, stroke: new Stroke({ color, width, lineDash: dash }) })]
+        const stroke = new Style({ zIndex, stroke: new Stroke({ color, width, lineDash: dash }) })
+        const symbols = this.lineSymbols(item)
+        return symbols ? [stroke, symbols] : [stroke]
       }
       case 'point': {
         const ic = this.icon(item.ref)
@@ -481,6 +547,90 @@ export class Stylist {
         return []
     }
   }
+}
+
+/** The pixel paths a line style renderer gets: one for a line, one per part of a multi-line or boundary. */
+function pixelPaths(coords: unknown): number[][][] {
+  if (!Array.isArray(coords) || !Array.isArray(coords[0])) return []
+  return typeof coords[0][0] === 'number' ? [coords as number[][]] : (coords as number[][][])
+}
+
+/** The canvas, grown by `pad` pixels on each side, or none for a context without one. */
+function canvasBox(ctx: CanvasRenderingContext2D, pad: number): Box | undefined {
+  const canvas = ctx.canvas as HTMLCanvasElement | undefined
+  return canvas ? [-pad, -pad, canvas.width + pad, canvas.height + pad] : undefined
+}
+
+type Box = [number, number, number, number]
+
+/**
+ * Points `first`, `first + step`, … pixels along a path, each with the angle of its segment, left out
+ * outside `box`. OpenLayers keeps a segment's far ends when it crosses the view, so a path can be
+ * much longer than the canvas: the repeats before a segment's visible part are skipped by counting,
+ * which keeps them where they fall along the whole path.
+ */
+function alongPath(
+  path: number[][],
+  first: number,
+  step: number,
+  box?: Box
+): [number, number, number][] {
+  const out: [number, number, number][] = []
+  let next = first
+  let walked = 0
+  for (let i = 1; i < path.length; i++) {
+    const [x0, y0] = path[i - 1]
+    const dx = path[i][0] - x0
+    const dy = path[i][1] - y0
+    const length = Math.hypot(dx, dy)
+    if (!length) continue
+    const inside = box ? clip(x0, y0, dx, dy, box) : [0, 1]
+    if (inside) {
+      const start = walked + inside[0] * length
+      if (next < start) next += Math.ceil((start - next) / step) * step
+      const angle = Math.atan2(dy, dx)
+      const end = walked + inside[1] * length
+      while (next <= end) {
+        const t = (next - walked) / length
+        out.push([x0 + dx * t, y0 + dy * t, angle])
+        next += step
+      }
+    }
+    walked += length
+  }
+  return out
+}
+
+/** The part of the segment from (x0, y0) by (dx, dy) inside `box`, as fractions of it (Liang-Barsky). */
+function clip(
+  x0: number,
+  y0: number,
+  dx: number,
+  dy: number,
+  box: Box
+): [number, number] | undefined {
+  let t0 = 0
+  let t1 = 1
+  const edges: [number, number][] = [
+    [-dx, x0 - box[0]],
+    [dx, box[2] - x0],
+    [-dy, y0 - box[1]],
+    [dy, box[3] - y0]
+  ]
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return undefined
+    } else if (p < 0) {
+      t0 = Math.max(t0, q / p)
+    } else {
+      t1 = Math.min(t1, q / p)
+    }
+  }
+  return t0 <= t1 ? [t0, t1] : undefined
+}
+
+function modulo(a: number, b: number): number {
+  return ((a % b) + b) % b
 }
 
 /** Canvas angle of a true bearing, clockwise from east; the layer's canvas applies the view's rotation. */

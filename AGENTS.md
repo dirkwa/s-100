@@ -26,7 +26,8 @@ navigation.
 - `instructions.ts` — parses the drawing instructions the rules emit.
 - `geometry.ts` — feature geometry in lon/lat from the spatial records.
 - `render.ts` — drawing instructions as OpenLayers features and styles:
-  symbols per palette, line styles, area fills, text, light sectors,
+  symbols per palette, line styles with the symbols along them, area
+  fills, text, light sectors,
   viewing groups, scale minimum.
 - `worker.ts`, `portray-client.ts` — parsing and portrayal in a web worker,
   and the page's side of it; the engine starts on the first portrayal and
