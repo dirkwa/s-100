@@ -10,6 +10,8 @@ export interface DrawItem {
   scaleMaximum?: number
   /** spatial ids replacing the feature geometry */
   spatialRefs: string[]
+  /** Whether each of `spatialRefs` is drawn in its own direction (S-100 Part 9a `forward`); left out when all are. */
+  spatialForward?: boolean[]
   augmentedPoint?: [number, number]
   ref: string
   color?: string
@@ -84,6 +86,7 @@ export function parseInstructions(src: string): DrawItem[] {
   let scaleMinimum: number | undefined
   let scaleMaximum: number | undefined
   let spatialRefs: string[] = []
+  let spatialForward: boolean[] = []
   let augmentedPoint: [number, number] | undefined
   let simple: { width: number; color: string; dash?: number[] } = { width: 0.32, color: 'CHBLK' }
   let dash: number[] | undefined
@@ -107,6 +110,7 @@ export function parseInstructions(src: string): DrawItem[] {
     scaleMinimum,
     scaleMaximum,
     spatialRefs,
+    ...(spatialForward.includes(false) ? { spatialForward } : {}),
     augmentedPoint,
     ref
   })
@@ -131,6 +135,7 @@ export function parseInstructions(src: string): DrawItem[] {
         break
       case 'SpatialReference':
         spatialRefs = [...spatialRefs, args[0]]
+        spatialForward = [...spatialForward, args[1] !== 'false']
         break
       case 'AugmentedPoint':
         augmentedPoint = [Number(args[1]), Number(args[2])]
@@ -138,6 +143,7 @@ export function parseInstructions(src: string): DrawItem[] {
         break
       case 'ClearGeometry':
         spatialRefs = []
+        spatialForward = []
         augmentedPoint = undefined
         augmented = undefined
         pendingSegments = []

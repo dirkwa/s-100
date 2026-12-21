@@ -122,11 +122,23 @@ function itemGeometries(
   spatial: (id: string) => Geom | undefined
 ): Geometry[] {
   if (item.augmentedPoint) return [new Point(fromLonLat(item.augmentedPoint))]
-  const parts = item.spatialRefs.map(spatial).filter((x): x is Geom => !!x)
+  const parts = item.spatialRefs
+    .map((id, i) => {
+      const g = spatial(id)
+      return g && item.spatialForward?.[i] === false ? backward(g) : g
+    })
+    .filter((x): x is Geom => !!x)
   if (!parts.length) return own ? [own] : []
   const lines = parts.flatMap((p) => (p.type === 'LineString' ? p.lines : []))
   const others = parts.filter((p) => p.type !== 'LineString').map(toOl)
   return lines.length ? [toOl({ type: 'LineString', lines }), ...others] : others
+}
+
+/** A line run the other way, as a rule asks for a curve referenced against its own direction. */
+function backward(g: Geom): Geom {
+  return g.type === 'LineString'
+    ? { type: 'LineString', lines: g.lines.map((l) => l.slice().reverse()).reverse() }
+    : g
 }
 
 /** The geometry an item draws on, from its feature's: boundaries for lines, a point for symbols and text. */
