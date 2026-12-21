@@ -73,6 +73,13 @@ navigation.
 - `coverage.ts` — where those values lie and when, without HDF5: each
   node's position and the time nearest an instant, for pages that get the
   values from a worker.
+- `runtime.ts` — the types of the browser runtime: `tools/build-runtime.ts`
+  builds every module into `dist/runtime/` (published, `runtime/*`) as an
+  ES module of its own, for a chart provider to serve and a plotter to load
+  at run time. OpenLayers stays out: each `ol/*` import resolves to a live
+  binding in `tools/runtime/ol.ts`, set by the page through `useOpenLayers`
+  (module `ol`); a new `ol/*` import in `render.ts` must be added there and
+  to `OL_IMPORTS`, or the build fails.
 - `demo/` — a page that loads a cell, portrays it and shows timings.
 - `tools/` — the demo's catalogue (`build-assets.ts`), the
   Playwright benchmark (`bench.ts`) and the made-up HDF5 test files
@@ -82,8 +89,10 @@ navigation.
 
 - **Semantic versioning.** The public API is everything a consumer can
   reach: every export of every `src/` module, `lua/host.lua`, the worker's
-  messages and the packed catalogue's shape (chart providers keep packed
-  catalogues on disk). A change that breaks any of it is a `type!` PR
+  messages, the packed catalogue's shape (chart providers keep packed
+  catalogues on disk) and the runtime's layout (`runtime.json`, one
+  `<module>.js` per module, the `ol` module), which plotters load from
+  whatever version their chart provider ships. A change that breaks any of it is a `type!` PR
   (a major release); new exports are `feat`.
 - **The IHO catalogues stay unmodified and out of the repository.** The
   S-101 portrayal and feature catalogues are IHO material; the IHO allows
@@ -116,7 +125,8 @@ navigation.
 - `npm run ci-lint` — read-only lint + format check (what CI runs)
 - `npm run typecheck` — tsc over `src/`, `demo/main.ts`, `tools/` and `test/`
 - `npm test` — node's test runner over `test/*.test.ts`
-- `npm run build` — tsc → `dist/` (JavaScript and type declarations)
+- `npm run build` — tsc → `dist/` (JavaScript and type declarations), then
+  the browser runtime → `dist/runtime/`
 - `npm run demo` — build the demo and serve it on port 8765 (needs the
   catalogue assets, see `docs/development.md`)
 
