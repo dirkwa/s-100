@@ -20,7 +20,7 @@ import type * as InstructionsModule from '../src/instructions.ts'
 
 const out = mkdtempSync(join(tmpdir(), 's100-runtime-'))
 execFileSync(process.execPath, [
-  new URL('../tools/build-runtime.ts', import.meta.url).pathname,
+  fileURLToPath(new URL('../tools/build-runtime.ts', import.meta.url)),
   out
 ])
 const load = (name: string): Promise<unknown> => import(pathToFileURL(join(out, `${name}.js`)).href)
