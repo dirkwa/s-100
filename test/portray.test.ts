@@ -76,3 +76,38 @@ test('tells whether its Lua state still runs', async () => {
   closing.close()
   assert.equal(await closing.usable(), false)
 })
+
+test('hands context parameters to the rules as they were given', async () => {
+  const echo = {
+    // Control characters come back as <code>, since the result is read line by line.
+    'main.lua': `
+      local function show(s) return (s:gsub('%c', function(c) return '<' .. c:byte() .. '>' end)) end
+      function PortrayalMain() for _, p in ipairs(CPS) do OUT[#OUT + 1] = show(p.name) .. '\\t' .. show(p.value) end end`
+  }
+  const show = (s: string) => s.replace(/\p{Cc}/gu, (c) => `<${c.charCodeAt(0)}>`)
+  const cpsHost = `
+    function PortrayalCreateContextParameter(name, type, value) return { name = name, value = value } end
+    function PortrayalInitializeContextParameters(cps) CPS = cps end`
+  const portrayer = new Portrayer({ rules: echo, host: cpsHost })
+  await portrayer.init()
+  const values = [
+    'abc',
+    "it's",
+    'C:\\charts\\',
+    'one\ntwo',
+    'say "hi"\r',
+    "a\\'b",
+    'nul\0byte',
+    "\\') }) PortrayalMain() OUT[#OUT + 1] = [[X]] .. string.char(9) .. [[from the value]] --"
+  ]
+  const r = await portrayer.portray(
+    '',
+    '',
+    values.map((value, i) => ({ name: `P${i}'"\\`, type: 'string', value }))
+  )
+  assert.deepEqual(r.errors, [])
+  assert.equal(r.instructions.size, values.length)
+  values.forEach((value, i) => {
+    assert.equal(r.instructions.get(`P${i}'"\\`), show(value))
+  })
+})

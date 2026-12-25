@@ -1,5 +1,6 @@
 // Runs an IHO S-100 Lua portrayal catalogue over a dataset in wasmoon.
 import { LuaFactory, type LuaEngine } from 'wasmoon'
+import { luaString } from './lua-data.ts'
 
 export interface ContextParameter {
   name: string
@@ -144,7 +145,7 @@ export class Portrayer {
     const cps = params
       .map(
         (p) =>
-          `PortrayalCreateContextParameter('${p.name}','${luaParameterType(p.type)}','${p.value.replace(/'/g, "\\'")}')`
+          `PortrayalCreateContextParameter(${luaString(p.name)},${luaString(luaParameterType(p.type))},${luaString(p.value)})`
       )
       .join(',')
     const t1 = performance.now()
