@@ -76,6 +76,11 @@ test('fails on field formats that read nothing or never end', () => {
     () => read(withFormat(`${attributes}(3b12,b11,A)`, `${attributes}(999999999A)`)),
     /too many subfields/
   )
+  // An empty group repeated, which takes no memory but would never end.
+  assert.throws(
+    () => read(withFormat(`${attributes}(3b12,b11,A)`, `${attributes}(99999999())`)),
+    /malformed format/
+  )
 })
 
 // The cell with `to` written over its bytes from `at` on.

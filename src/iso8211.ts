@@ -67,6 +67,7 @@ function expandFormats(src: string): Fmt[] {
         i++
         items = parseList(')')
         i++
+        if (!items.length) throw new Error(`ISO 8211: malformed format ${src}`)
       } else {
         const c = s[i++]
         if (c === 'b') {
@@ -79,7 +80,7 @@ function expandFormats(src: string): Fmt[] {
             i++
             let n = ''
             while (i < s.length && s[i] !== ')') n += s[i++]
-            if (i === s.length || !/^\d+$/.test(n))
+            if (i === s.length || !/^\s*\d+\s*$/.test(n))
               throw new Error(`ISO 8211: malformed format ${src}`)
             i++
             width = Number(n)
@@ -89,7 +90,8 @@ function expandFormats(src: string): Fmt[] {
           throw new Error(`Unsupported format ${c} in ${src}`)
         }
       }
-      if (list.length + rep * items.length > MAX_FORMATS)
+      // Written so that a repeat too large to count (NaN, Infinity) fails too.
+      if (!(list.length + rep * items.length <= MAX_FORMATS))
         throw new Error(`ISO 8211: format ${src} has too many subfields`)
       for (let r = 0; r < rep; r++) list.push(...items)
     }
