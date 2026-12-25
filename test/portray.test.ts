@@ -61,3 +61,18 @@ test('portrays many datasets on one engine', async () => {
     assert.equal(r.instructions.get(String(i)), `cell ${i}`)
   }
 })
+
+test('tells whether its Lua state still runs', async () => {
+  const portrayer = new Portrayer({ rules, host })
+  assert.equal(await portrayer.usable(), false)
+  await portrayer.init()
+  assert.equal(await portrayer.usable(), true)
+  // A dataset that removes the state's globals, as a broken state has lost them.
+  await assert.rejects(portrayer.portray('debug.getregistry()[2] = nil', '', []), /_ENV/)
+  assert.equal(await portrayer.usable(), false)
+
+  const closing = new Portrayer({ rules, host })
+  await closing.init()
+  closing.close()
+  assert.equal(await closing.usable(), false)
+})

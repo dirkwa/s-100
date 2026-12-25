@@ -130,7 +130,7 @@ test('starts a new engine after a portrayal broke the Lua state', async () => {
   assert.deepEqual([...rerun.instructions], [...again.instructions])
 })
 
-test('keeps the engine and its dataset after a dataset that does not parse or a failed rerun', async () => {
+test('keeps the engine and its dataset after a dataset that does not parse or a rejected parameter', async () => {
   await ask({ type: 'init', rules, hostLua: breaking, wasmUri: '' }, 'ready')
   const first = await ask(loadCell(), 'loaded')
   const before = closed()
@@ -143,13 +143,33 @@ test('keeps the engine and its dataset after a dataset that does not parse or a 
   assert.match(rejected.message, /rejected/)
   const again = await ask({ type: 'rerun', params: [] }, 'portrayed')
   assert.deepEqual([...again.instructions], [...first.instructions])
-  assert.equal(closed(), before)
 
-  // A rerun that broke the state: the next load finds it, and drops the engine.
-  await ask({ type: 'rerun', params: BREAK }, 'error')
+  // A load the rules reject has loaded its dataset, as before.
+  const refused = await ask(loadCell(REJECT), 'error')
+  assert.match(refused.message, /rejected/)
+  const still = await ask({ type: 'rerun', params: [] }, 'portrayed')
+  assert.deepEqual([...still.instructions], [...first.instructions])
   assert.equal(closed(), before)
-  const failed = await ask(loadCell(), 'error')
+})
+
+test('starts a new engine after a rerun broke the Lua state', async () => {
+  await ask({ type: 'init', rules, hostLua: breaking, wasmUri: '' }, 'ready')
+  await ask(loadCell(), 'loaded')
+  const before = closed()
+  const failed = await ask({ type: 'rerun', params: BREAK }, 'error')
   assert.match(failed.message, /upvalue '_ENV'/)
   assert.equal(closed(), before + 1)
+  const lost = await ask({ type: 'rerun', params: [] }, 'error')
+  assert.match(lost.message, /load the cell again/)
   await ask(loadCell(), 'loaded')
+})
+
+test('answers a rerun after an init or a release that there is no dataset', async () => {
+  await ask({ type: 'init', rules, hostLua, wasmUri: '' }, 'ready')
+  const fresh = await ask({ type: 'rerun', params: [] }, 'error')
+  assert.match(fresh.message, /load the cell again/)
+  await ask(loadCell(), 'loaded')
+  await ask({ type: 'release' }, 'released')
+  const released = await ask({ type: 'rerun', params: [] }, 'error')
+  assert.match(released.message, /load the cell again/)
 })

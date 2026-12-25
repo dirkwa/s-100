@@ -46,7 +46,8 @@ export type WorkerResponse =
 
 let setup: Extract<WorkerRequest, { type: 'init' }> | undefined
 let portrayer: Promise<Portrayer> | undefined
-// Whether the engine holds a dataset to portray again; a new one has none.
+// Whether a load reached the engine, so that a rerun has a dataset to
+// portray again; a new engine has none.
 let loaded = false
 
 // The engine starts on the first portrayal after init or a release, so a
@@ -63,23 +64,26 @@ function engine(): Promise<Portrayer> {
 
 // A portrayal that fails can leave the engine's Lua state unusable: one that
 // lost its globals fails every later call (`attempt to index a nil value
-// (upvalue '_ENV')`), and the engine is kept for the worker's life. So a
-// failed load drops it, and the next one starts a new engine; the dataset is
-// gone with it, as after a release. A failed rerun keeps both, as a context
-// parameter the rules reject leaves them usable; had it broken the state,
-// the next load fails, drops the engine, and the one after works. Errors of
-// single features reach `errors` without failing the portrayal.
-async function loading<T>(run: (p: Portrayer) => Promise<T>): Promise<T> {
+// (upvalue '_ENV')`), and the worker would keep that engine for its life. So
+// after a failed portrayal the worker drops an engine whose memory was
+// overrun or whose state no longer runs, and the next portrayal starts a new
+// one; the dataset is gone with it, as after a release. An engine that still
+// runs stays, with what the portrayal loaded, as a context parameter the rules
+// reject leaves it. Errors of single features reach `errors` without failing
+// the portrayal.
+async function portraying<T>(run: (p: Portrayer) => Promise<T>): Promise<T> {
   const p = await engine()
   try {
     return await run(p)
   } catch (err) {
-    portrayer = undefined
-    loaded = false
-    try {
-      p.close()
-    } catch {
-      // A broken state may not close; the worker drops it all the same.
+    if (err instanceof WebAssembly.RuntimeError || !(await p.usable())) {
+      portrayer = undefined
+      loaded = false
+      try {
+        p.close()
+      } catch {
+        // A broken state may not close; the worker drops it all the same.
+      }
     }
     throw err
   }
@@ -111,8 +115,8 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       t = performance.now()
       const lua = datasetToLua(ds)
       const toLua = performance.now() - t
-      const r = await loading((p) => p.portray(lua, req.fcLua, req.params))
       loaded = true
+      const r = await portraying((p) => p.portray(lua, req.fcLua, req.params))
       return {
         type: 'loaded',
         ds,
@@ -129,8 +133,8 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       t = performance.now()
       const lua = gmlDatasetToLua(ds)
       const toLua = performance.now() - t
-      const r = await loading((p) => p.portray(lua, req.fcLua, req.params))
       loaded = true
+      const r = await portraying((p) => p.portray(lua, req.fcLua, req.params))
       return {
         type: 'loadedGml',
         ds,
@@ -140,10 +144,11 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       }
     }
     case 'rerun': {
-      // After an init, a release or a failed load there is no dataset: the
-      // page loads the cell again, and no engine starts for nothing.
+      if (!setup) throw new Error('init first')
+      // After an init, a release or a dropped engine there is no dataset:
+      // the page loads the cell again, and no engine starts for nothing.
       if (!loaded) throw new Error('no dataset loaded: load the cell again')
-      const r = await (await engine()).rerun(req.params)
+      const r = await portraying((p) => p.rerun(req.params))
       return {
         type: 'portrayed',
         instructions: r.instructions,

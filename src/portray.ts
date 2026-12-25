@@ -95,6 +95,20 @@ export class Portrayer {
   }
 
   /**
+   * Whether the Lua state still runs chunks. A portrayal that broke it, as
+   * one that lost its globals does, leaves a state that fails every later
+   * call: a worker then starts a new Portrayer. False before `init()` and
+   * after `close()`.
+   */
+  async usable(): Promise<boolean> {
+    try {
+      return (await this.run('return PortrayalReset ~= nil')) === true
+    } catch {
+      return false
+    }
+  }
+
+  /**
    * Frees the Lua state. The WebAssembly module stays loaded while this
    * Portrayer is kept, for `init()` to start a new state; a worker that
    * drops the Portrayer too gives that memory back.

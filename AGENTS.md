@@ -31,8 +31,8 @@ navigation.
   viewing groups, scale minimum.
 - `worker.ts`, `portray-client.ts` — parsing and portrayal in a web worker,
   and the page's side of it; the engine starts on the first portrayal and
-  can be released to give its memory back, and a failed load drops it (the
-  next one starts a new engine).
+  can be released to give its memory back; a portrayal that broke its Lua
+  state (`Portrayer.usable()`) drops it, and the next one starts a new one.
 - `portrayal-cache.ts` — a key for a cell's portrayal (its files, the
   catalogue's rules and the context parameters) and its instructions as one
   string, for pages that keep portrayals instead of running the rules again.
