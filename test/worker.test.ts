@@ -82,13 +82,16 @@ test('starts no engine for a parse, and a new init replaces the engine', async (
   assert.deepEqual(new Set(again.instructions.values()), new Set(['Hidden']))
 })
 
+// One protected area at a point.
+const gmlText = `<D xmlns:gml="http://www.opengis.net/gml/3.2"><members>
+  <MarineProtectedArea gml:id="a"><restriction code="7">Entry Prohibited</restriction>
+    <geometry><pointProperty><Point gml:id="p"><gml:pos>-22 166</gml:pos></Point></pointProperty></geometry>
+  </MarineProtectedArea></members></D>`
+
 test('reads and portrays a GML dataset', async () => {
   await ask({ type: 'init', rules, hostLua, wasmUri: '' }, 'ready')
-  const text = `<D xmlns:gml="http://www.opengis.net/gml/3.2"><members>
-    <MarineProtectedArea gml:id="a"><restriction code="7">Entry Prohibited</restriction>
-      <geometry><pointProperty><Point gml:id="p"><gml:pos>-22 166</gml:pos></Point></pointProperty></geometry>
-    </MarineProtectedArea></members></D>`
-  const loaded = await ask({ type: 'loadGml', text, fcLua: '', params: [] }, 'loadedGml')
+
+  const loaded = await ask({ type: 'loadGml', text: gmlText, fcLua: '', params: [] }, 'loadedGml')
   assert.deepEqual(loaded.ds.features[0].attributes.restriction, ['7'])
   assert.deepEqual([...loaded.instructions], [['a', 'Drawn']])
 })
@@ -130,7 +133,7 @@ test('starts a new engine after a portrayal broke the Lua state', async () => {
   assert.deepEqual([...rerun.instructions], [...again.instructions])
 })
 
-test('keeps the engine and its dataset after a dataset that does not parse or a rejected parameter', async () => {
+test('keeps the engine after a dataset that does not parse or a rejected parameter', async () => {
   await ask({ type: 'init', rules, hostLua: breaking, wasmUri: '' }, 'ready')
   const first = await ask(loadCell(), 'loaded')
   const before = closed()
@@ -144,11 +147,15 @@ test('keeps the engine and its dataset after a dataset that does not parse or a 
   const again = await ask({ type: 'rerun', params: [] }, 'portrayed')
   assert.deepEqual([...again.instructions], [...first.instructions])
 
-  // A load the rules reject has loaded its dataset, as before.
-  const refused = await ask(loadCell(REJECT), 'error')
+  // A load the rules reject keeps the engine, but not a dataset the page
+  // could draw a rerun's instructions on: it never got the new one.
+  const refused = await ask({ type: 'loadGml', text: gmlText, fcLua: '', params: REJECT }, 'error')
   assert.match(refused.message, /rejected/)
-  const still = await ask({ type: 'rerun', params: [] }, 'portrayed')
-  assert.deepEqual([...still.instructions], [...first.instructions])
+  const lost = await ask({ type: 'rerun', params: [] }, 'error')
+  assert.match(lost.message, /load the cell again/)
+  assert.equal(closed(), before)
+  const next = await ask({ type: 'loadGml', text: gmlText, fcLua: '', params: [] }, 'loadedGml')
+  assert.deepEqual([...next.instructions], [['a', 'Drawn']])
   assert.equal(closed(), before)
 })
 
@@ -172,4 +179,24 @@ test('answers a rerun after an init or a release that there is no dataset', asyn
   await ask({ type: 'release' }, 'released')
   const released = await ask({ type: 'rerun', params: [] }, 'error')
   assert.match(released.message, /load the cell again/)
+})
+
+test('drops the engine without closing it after a WebAssembly trap', async () => {
+  await ask({ type: 'init', rules, hostLua, wasmUri: '' }, 'ready')
+  await ask(loadCell(), 'loaded')
+  const before = closed()
+  const rerun = mock.method(Portrayer.prototype, 'rerun')
+  rerun.mock.mockImplementationOnce(() =>
+    Promise.reject(new WebAssembly.RuntimeError('memory access out of bounds'))
+  )
+  try {
+    const trapped = await ask({ type: 'rerun', params: [] }, 'error')
+    assert.match(trapped.message, /memory access out of bounds/)
+  } finally {
+    rerun.mock.restore()
+  }
+  assert.equal(closed(), before)
+  const lost = await ask({ type: 'rerun', params: [] }, 'error')
+  assert.match(lost.message, /load the cell again/)
+  await ask(loadCell(), 'loaded')
 })

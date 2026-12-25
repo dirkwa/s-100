@@ -71,9 +71,9 @@ export class PortrayalClient {
 
   /**
    * Portrays the loaded dataset again, e.g. after a context parameter
-   * changed. Fails when there is none: after a new `init`, a release, or a
-   * portrayal that broke the engine's Lua state, after which the worker
-   * starts a new engine.
+   * changed. Fails when there is none: after a new `init`, a release, a
+   * load whose portrayal failed, or a portrayal that broke the engine's Lua
+   * state, after which the worker starts a new engine.
    */
   rerun(params: ContextParameter[]) {
     return this.send('portrayed', { type: 'rerun', params })
