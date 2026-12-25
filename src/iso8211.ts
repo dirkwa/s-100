@@ -40,6 +40,10 @@ function ascii(b: Uint8Array, start: number, len: number): string {
   return s
 }
 
+// More subfields than any field has; a format that expands past this is
+// malformed, and would fill the heap with its repeats.
+const MAX_FORMATS = 10_000
+
 function expandFormats(src: string): Fmt[] {
   let s = src.trim()
   if (s.startsWith('(') && s.endsWith(')')) s = s.slice(1, -1)
@@ -63,6 +67,7 @@ function expandFormats(src: string): Fmt[] {
         i++
         items = parseList(')')
         i++
+        if (!items.length) throw new Error(`ISO 8211: malformed format ${src}`)
       } else {
         const c = s[i++]
         if (c === 'b') {
@@ -74,7 +79,9 @@ function expandFormats(src: string): Fmt[] {
           if (s[i] === '(') {
             i++
             let n = ''
-            while (s[i] !== ')') n += s[i++]
+            while (i < s.length && s[i] !== ')') n += s[i++]
+            if (i === s.length || !/^\s*\d+\s*$/.test(n))
+              throw new Error(`ISO 8211: malformed format ${src}`)
             i++
             width = Number(n)
           }
@@ -83,6 +90,9 @@ function expandFormats(src: string): Fmt[] {
           throw new Error(`Unsupported format ${c} in ${src}`)
         }
       }
+      // Written so that a repeat too large to count (NaN, Infinity) fails too.
+      if (!(list.length + rep * items.length <= MAX_FORMATS))
+        throw new Error(`ISO 8211: format ${src} has too many subfields`)
       for (let r = 0; r < rep; r++) list.push(...items)
     }
     return list
@@ -100,7 +110,14 @@ interface Leader {
   sizeTag: number
 }
 
+const LEADER_LENGTH = 24
+
+// What a writer may leave after the last record: NUL, spaces, GDAL's `^`
+// and line ends.
+const isPadding = (x: number) => x === 0 || x === 0x20 || x === 0x5e || x === 0x0a || x === 0x0d
+
 function readLeader(b: Uint8Array, off: number): Leader {
+  if (off + LEADER_LENGTH > b.length) throw cutOff(b, off, LEADER_LENGTH)
   return {
     recordLength: Number(ascii(b, off, 5)),
     fieldControlLength: Number(ascii(b, off + 10, 2)) || 0,
@@ -111,14 +128,48 @@ function readLeader(b: Uint8Array, off: number): Leader {
   }
 }
 
+function cutOff(b: Uint8Array, off: number, needs: number): Error {
+  return new Error(
+    `ISO 8211: the record at byte ${off} is cut off: it needs ${needs} bytes, only ${b.length - off} are left`
+  )
+}
+
+// A record is read only once its leader describes one that lies in the
+// file, and its directory and fields only inside it: a file that was cut
+// off (a download that stopped, say) or is no ISO 8211 file at all fails
+// here, where it would read past the end, and the directory loop would never
+// find its terminator.
+function checkLeader(b: Uint8Array, off: number, l: Leader): void {
+  const sizes = [l.sizeLen, l.sizePos, l.sizeTag]
+  if (
+    !Number.isInteger(l.recordLength) ||
+    !Number.isInteger(l.baseAddress) ||
+    l.baseAddress <= LEADER_LENGTH ||
+    l.baseAddress > l.recordLength ||
+    !sizes.every((n) => Number.isInteger(n) && n > 0)
+  )
+    throw new Error(`ISO 8211: no record leader at byte ${off}`)
+  if (off + l.recordLength > b.length) throw cutOff(b, off, l.recordLength)
+}
+
 function readDirectory(b: Uint8Array, off: number, l: Leader) {
+  checkLeader(b, off, l)
   const entries: { tag: string; len: number; pos: number }[] = []
-  let p = off + 24
+  let p = off + LEADER_LENGTH
   const entrySize = l.sizeTag + l.sizeLen + l.sizePos
+  const fieldArea = l.recordLength - l.baseAddress
   while (b[p] !== FT) {
+    if (p + entrySize >= off + l.baseAddress)
+      throw new Error(`ISO 8211: the directory of the record at byte ${off} has no end`)
     const tag = ascii(b, p, l.sizeTag)
     const len = Number(ascii(b, p + l.sizeTag, l.sizeLen))
     const pos = Number(ascii(b, p + l.sizeTag + l.sizeLen, l.sizePos))
+    if (!(Number.isInteger(len) && Number.isInteger(pos)))
+      throw new Error(
+        `ISO 8211: field ${tag} of the record at byte ${off} has no length or position`
+      )
+    if (pos < 0 || len < 0 || pos + len > fieldArea)
+      throw new Error(`ISO 8211: field ${tag} of the record at byte ${off} lies outside it`)
     entries.push({ tag, len, pos })
     p += entrySize
   }
@@ -166,8 +217,12 @@ export class Iso8211Reader {
     }
     let off = ddr.recordLength
     while (off < b.length) {
+      if (b.subarray(off).every(isPadding)) break
       const l = readLeader(b, off)
-      if (!l.recordLength) break
+      // A record length of 0 is a case of its own in ISO 8211 (Annex C
+      // 1.5.1), which this reader does not handle: it stops there, as it did
+      // before.
+      if (l.recordLength === 0) break
       const fields: Field[] = []
       for (const e of readDirectory(b, off, l)) {
         const def = this.defs.get(e.tag)
@@ -191,6 +246,7 @@ export class Iso8211Reader {
     if (repeated.length) {
       const base = fi
       while (state.p < limit) {
+        const at = state.p
         const row: Subfields = {}
         for (let k = 0; k < repeated.length; k++) {
           row[repeated[k]] = this.value(
@@ -200,6 +256,8 @@ export class Iso8211Reader {
           )
         }
         rows.push(row)
+        // A format that reads nothing (`A(0)`) would repeat the row forever.
+        if (state.p <= at) throw new Error(`ISO 8211: field ${def.tag} repeats a row of no bytes`)
       }
     }
     return { tag: def.tag, head: fixed.length ? head : (rows[0] ?? {}), rows }
