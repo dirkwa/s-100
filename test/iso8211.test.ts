@@ -1,0 +1,70 @@
+// The ISO 8211 reader on files that are cut off or are no ISO 8211 files:
+// each fails with an error, where it used to read past the end or loop
+// until the heap ran out.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { Iso8211Reader } from '../src/iso8211.ts'
+import { readS101 } from '../src/s101.ts'
+
+const cell = new Uint8Array(
+  readFileSync(new URL('./data/gdal/feature_spas_mask_update.000', import.meta.url))
+)
+const read = (b: Uint8Array) => [...new Iso8211Reader(b).records()]
+
+// Where each record ends, from the record lengths in their leaders.
+function recordEnds(b: Uint8Array): number[] {
+  const ends: number[] = []
+  for (let off = 0; off < b.length; off = ends[ends.length - 1]) {
+    ends.push(off + Number(new TextDecoder().decode(b.subarray(off, off + 5))))
+  }
+  return ends
+}
+
+// The cell with one of its DDR's field formats replaced by one as long.
+function withFormat(from: string, to: string): Uint8Array {
+  assert.equal(to.length, from.length)
+  const text = new TextDecoder('latin1').decode(cell)
+  const at = text.indexOf(from)
+  assert.ok(at > 0 && at < recordEnds(cell)[0], from)
+  const b = cell.slice()
+  b.set(new TextEncoder().encode(to), at)
+  return b
+}
+
+test('fails on bytes that are no ISO 8211 file', () => {
+  const garbage = [
+    new Uint8Array(0),
+    new Uint8Array(3),
+    new Uint8Array(64),
+    new TextEncoder().encode('no cell at all. '.repeat(8))
+  ]
+  for (const b of garbage) assert.throws(() => readS101(b), /ISO 8211/)
+})
+
+test('fails on a cell cut off anywhere but between two records', () => {
+  const ends = recordEnds(cell)
+  assert.equal(ends[ends.length - 1], cell.length)
+  const records = read(cell).length
+  for (let cut = 1; cut < cell.length; cut++) {
+    const part = cell.subarray(0, cut)
+    const whole = ends.indexOf(cut)
+    if (whole < 0) assert.throws(() => read(part), /ISO 8211: the record at byte \d+ is cut off/)
+    // A cut between records leaves a shorter file of whole records, and the
+    // DDR (the first record) is not a data record.
+    else assert.equal(read(part).length, whole, `cut at ${cut} of ${records + 1} records`)
+  }
+})
+
+test('fails on field formats that read nothing or never end', () => {
+  // The attributes as five subfields of no bytes each.
+  const attributes = '*NATC!ATIX!PAIX!ATIN!ATVL\x1f'
+  assert.throws(
+    () => read(withFormat(`${attributes}(3b12,b11,A)`, `${attributes}${'(5b10)'.padEnd(12)}`)),
+    /no bytes/
+  )
+  assert.throws(
+    () => read(withFormat('(b11,b14,7A,A(8),3A,(b11))', '(A(8                      ')),
+    /Unsupported format/
+  )
+})

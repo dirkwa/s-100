@@ -74,7 +74,8 @@ function expandFormats(src: string): Fmt[] {
           if (s[i] === '(') {
             i++
             let n = ''
-            while (s[i] !== ')') n += s[i++]
+            while (i < s.length && s[i] !== ')') n += s[i++]
+            if (i === s.length) throw new Error(`Unsupported format ${src}`)
             i++
             width = Number(n)
           }
@@ -100,7 +101,10 @@ interface Leader {
   sizeTag: number
 }
 
+const LEADER_LENGTH = 24
+
 function readLeader(b: Uint8Array, off: number): Leader {
+  if (off + LEADER_LENGTH > b.length) throw cutOff(b, off, LEADER_LENGTH)
   return {
     recordLength: Number(ascii(b, off, 5)),
     fieldControlLength: Number(ascii(b, off + 10, 2)) || 0,
@@ -111,14 +115,50 @@ function readLeader(b: Uint8Array, off: number): Leader {
   }
 }
 
+function cutOff(b: Uint8Array, off: number, needs: number): Error {
+  return new Error(
+    `ISO 8211: the record at byte ${off} is cut off: it needs ${needs} bytes, the file has ${b.length - off}`
+  )
+}
+
+// A record is read only once its leader describes one that lies in the
+// file, and its directory and fields only inside it: a file that was cut
+// off (a download that stopped, say) or is no ISO 8211 file at all fails
+// here, where it would read past the end, and the directory loop would never
+// find its terminator.
+function checkLeader(b: Uint8Array, off: number, l: Leader): void {
+  const sizes = [l.sizeLen, l.sizePos, l.sizeTag]
+  if (
+    !Number.isInteger(l.recordLength) ||
+    !Number.isInteger(l.baseAddress) ||
+    l.baseAddress <= LEADER_LENGTH ||
+    l.baseAddress > l.recordLength ||
+    !sizes.every((n) => Number.isInteger(n) && n > 0)
+  )
+    throw new Error(`ISO 8211: no record leader at byte ${off}`)
+  if (off + l.recordLength > b.length) throw cutOff(b, off, l.recordLength)
+}
+
 function readDirectory(b: Uint8Array, off: number, l: Leader) {
+  checkLeader(b, off, l)
   const entries: { tag: string; len: number; pos: number }[] = []
-  let p = off + 24
+  let p = off + LEADER_LENGTH
   const entrySize = l.sizeTag + l.sizeLen + l.sizePos
+  const fieldArea = l.recordLength - l.baseAddress
   while (b[p] !== FT) {
+    if (p + entrySize >= off + l.baseAddress)
+      throw new Error(`ISO 8211: the directory of the record at byte ${off} has no end`)
     const tag = ascii(b, p, l.sizeTag)
     const len = Number(ascii(b, p + l.sizeTag, l.sizeLen))
     const pos = Number(ascii(b, p + l.sizeTag + l.sizeLen, l.sizePos))
+    if (!(
+      Number.isInteger(len) &&
+      Number.isInteger(pos) &&
+      pos >= 0 &&
+      len >= 0 &&
+      pos + len <= fieldArea
+    ))
+      throw new Error(`ISO 8211: field ${tag} of the record at byte ${off} lies outside it`)
     entries.push({ tag, len, pos })
     p += entrySize
   }
@@ -191,6 +231,7 @@ export class Iso8211Reader {
     if (repeated.length) {
       const base = fi
       while (state.p < limit) {
+        const at = state.p
         const row: Subfields = {}
         for (let k = 0; k < repeated.length; k++) {
           row[repeated[k]] = this.value(
@@ -200,6 +241,8 @@ export class Iso8211Reader {
           )
         }
         rows.push(row)
+        // A format that reads nothing (`A(0)`) would repeat the row forever.
+        if (state.p <= at) throw new Error(`ISO 8211: field ${def.tag} repeats a row of no bytes`)
       }
     }
     return { tag: def.tag, head: fixed.length ? head : (rows[0] ?? {}), rows }
