@@ -33,6 +33,9 @@ function str(s: string): string {
   )
 }
 
+/** `s` as a quoted Lua string literal that reads back as `s`. */
+export { str as luaString }
+
 function num(n: number): string {
   return Number.isFinite(n) ? String(n) : 'nil'
 }
