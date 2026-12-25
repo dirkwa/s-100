@@ -220,9 +220,13 @@ export class Iso8211Reader {
       if (b.subarray(off).every(isPadding)) break
       const l = readLeader(b, off)
       // A record length of 0 is a case of its own in ISO 8211 (Annex C
-      // 1.5.1), which this reader does not handle: it stops there, as it did
-      // before.
-      if (l.recordLength === 0) break
+      // 1.5.1): the record's length follows from its directory. This reader
+      // does not read such records, and fails rather than leave out the
+      // rest of the file.
+      if (l.recordLength === 0)
+        throw new Error(
+          `ISO 8211: the record at byte ${off} gives its length as 0, which this reader does not support`
+        )
       const fields: Field[] = []
       for (const e of readDirectory(b, off, l)) {
         const def = this.defs.get(e.tag)
