@@ -121,3 +121,10 @@ test('reads past padding after the last record, and fails on anything else there
   assert.throws(() => read(after('xyz')), /cut off/)
   assert.throws(() => read(after('x'.repeat(30))), /no record leader/)
 })
+
+test('fails on a record that gives its length as 0', () => {
+  const ends = recordEnds(cell)
+  const b = cell.slice()
+  b.set(new TextEncoder().encode('00000'), ends[1])
+  assert.throws(() => read(b), new RegExp(`the record at byte ${ends[1]} gives its length as 0`))
+})
