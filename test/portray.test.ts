@@ -50,3 +50,14 @@ test('gives every portrayal the base functions and none of the last one’s glob
   assert.equal(again.instructions.get('1'), '<x> <nil>')
   assert.equal(next.instructions.get('1'), '<y> <nil>')
 })
+
+test('portrays many datasets on one engine', async () => {
+  // wasmoon 1.16 leaves what a chunk returns on the main thread's stack;
+  // about 20 portrayals in, that overran the stack and broke the state.
+  const portrayer = new Portrayer({ rules, host })
+  await portrayer.init()
+  for (let i = 0; i < 100; i++) {
+    const r = await portrayer.portray(`DATA = { ['${i}'] = 'cell ${i}' }`, '', [])
+    assert.equal(r.instructions.get(String(i)), `cell ${i}`)
+  }
+})
