@@ -114,7 +114,9 @@ const loadCell = (
   params: Extract<WorkerRequest, { type: 'load' }>['params'] = []
 ): WorkerRequest => ({ type: 'load', bytes: cell(), updates: [], fcLua: '', params })
 
-// Counts the engines the worker closes; each still closes.
+// Counts the engines the worker starts and closes; each still does.
+const starting = mock.method(Portrayer.prototype, 'init')
+const started = () => starting.mock.callCount()
 const closing = mock.method(Portrayer.prototype, 'close')
 const closed = () => closing.mock.callCount()
 
@@ -198,5 +200,7 @@ test('drops the engine without closing it after a WebAssembly trap', async () =>
   assert.equal(closed(), before)
   const lost = await ask({ type: 'rerun', params: [] }, 'error')
   assert.match(lost.message, /load the cell again/)
+  const engines = started()
   await ask(loadCell(), 'loaded')
+  assert.equal(started(), engines + 1)
 })

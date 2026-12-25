@@ -48,7 +48,8 @@ let setup: Extract<WorkerRequest, { type: 'init' }> | undefined
 let portrayer: Promise<Portrayer> | undefined
 // Whether the engine holds the dataset the page last loaded, for a rerun to
 // portray again: a new engine holds none, and neither does one whose last
-// load failed, as its portrayal forgot the dataset before.
+// load's portrayal failed, as that portrayal forgot the dataset first. A load
+// that fails to parse leaves the dataset before.
 let loaded = false
 
 // The engine starts on the first portrayal after init or a release, so a
@@ -70,8 +71,9 @@ function engine(): Promise<Portrayer> {
 // overrun or whose state no longer runs, and the next portrayal starts a new
 // one; the dataset is gone with it, as after a release. An engine that still
 // runs stays, as a context parameter the rules reject leaves it: after a
-// failed rerun with the dataset it held. Errors of single features reach
-// `errors` without failing the portrayal.
+// failed rerun with the dataset it held, after a failed load with none to
+// rerun. Errors of single features reach `errors` without failing the
+// portrayal.
 async function portraying<T>(run: (p: Portrayer) => Promise<T>): Promise<T> {
   const p = await engine()
   try {
@@ -153,9 +155,9 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
     }
     case 'rerun': {
       if (!setup) throw new Error('init first')
-      // After an init, a release, a failed load or a dropped engine there is
-      // no dataset: the page loads the cell again, and no engine starts for
-      // nothing.
+      // After an init, a release, a load whose portrayal failed or a dropped
+      // engine there is no dataset: the page loads the cell again, and no
+      // engine starts for nothing.
       if (!loaded) throw new Error('no dataset loaded: load the cell again')
       const r = await portraying((p) => p.rerun(req.params))
       return {
