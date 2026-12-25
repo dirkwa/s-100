@@ -64,10 +64,12 @@ function engine(): Promise<Portrayer> {
 // A portrayal that fails can leave the engine's Lua state unusable: one that
 // lost its globals fails every later call (`attempt to index a nil value
 // (upvalue '_ENV')`), and the engine is kept for the worker's life. So a
-// failed portrayal drops it, and the next one starts a new engine; a dataset
-// loaded before has to be loaded again, as after a release. Errors of single
-// features reach `errors` without failing the portrayal.
-async function portraying<T>(run: (p: Portrayer) => Promise<T>): Promise<T> {
+// failed load drops it, and the next one starts a new engine; the dataset is
+// gone with it, as after a release. A failed rerun keeps both, as a context
+// parameter the rules reject leaves them usable; had it broken the state,
+// the next load fails, drops the engine, and the one after works. Errors of
+// single features reach `errors` without failing the portrayal.
+async function loading<T>(run: (p: Portrayer) => Promise<T>): Promise<T> {
   const p = await engine()
   try {
     return await run(p)
@@ -109,7 +111,7 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       t = performance.now()
       const lua = datasetToLua(ds)
       const toLua = performance.now() - t
-      const r = await portraying((p) => p.portray(lua, req.fcLua, req.params))
+      const r = await loading((p) => p.portray(lua, req.fcLua, req.params))
       loaded = true
       return {
         type: 'loaded',
@@ -127,7 +129,7 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       t = performance.now()
       const lua = gmlDatasetToLua(ds)
       const toLua = performance.now() - t
-      const r = await portraying((p) => p.portray(lua, req.fcLua, req.params))
+      const r = await loading((p) => p.portray(lua, req.fcLua, req.params))
       loaded = true
       return {
         type: 'loadedGml',
@@ -138,10 +140,10 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       }
     }
     case 'rerun': {
-      // After an init, a release or a failed portrayal there is no dataset:
-      // the page loads the cell again, and no engine starts for nothing.
+      // After an init, a release or a failed load there is no dataset: the
+      // page loads the cell again, and no engine starts for nothing.
       if (!loaded) throw new Error('no dataset loaded: load the cell again')
-      const r = await portraying((p) => p.rerun(req.params))
+      const r = await (await engine()).rerun(req.params)
       return {
         type: 'portrayed',
         instructions: r.instructions,

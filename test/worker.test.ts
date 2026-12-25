@@ -96,14 +96,17 @@ test('reads and portrays a GML dataset', async () => {
 // A host whose context parameter `Break` removes the state's globals from
 // its registry, as a broken state has them: every chunk loaded after that
 // finds `_ENV` nil, so the portrayal fails and so would every later call.
+// `Reject` fails the portrayal and leaves the state as it was.
 const breaking = `${hostLua}
   function PortrayalCreateContextParameter(name) return name end
   function PortrayalInitializeContextParameters(names)
     for _, name in ipairs(names) do
       if name == 'Break' then debug.getregistry()[2] = nil end
+      if name == 'Reject' then error('rejected') end
     end
   end`
 const BREAK = [{ name: 'Break', type: 'Boolean', value: 'true' }]
+const REJECT = [{ name: 'Reject', type: 'Boolean', value: 'true' }]
 const loadCell = (
   params: Extract<WorkerRequest, { type: 'load' }>['params'] = []
 ): WorkerRequest => ({ type: 'load', bytes: cell(), updates: [], fcLua: '', params })
@@ -127,7 +130,7 @@ test('starts a new engine after a portrayal broke the Lua state', async () => {
   assert.deepEqual([...rerun.instructions], [...again.instructions])
 })
 
-test('keeps the engine after a dataset that does not parse, and drops it after a failed rerun', async () => {
+test('keeps the engine and its dataset after a dataset that does not parse or a failed rerun', async () => {
   await ask({ type: 'init', rules, hostLua: breaking, wasmUri: '' }, 'ready')
   const first = await ask(loadCell(), 'loaded')
   const before = closed()
@@ -135,11 +138,18 @@ test('keeps the engine after a dataset that does not parse, and drops it after a
   assert.match(unread.message, /no dataset element/)
   const kept = await ask({ type: 'rerun', params: [] }, 'portrayed')
   assert.deepEqual([...kept.instructions], [...first.instructions])
+
+  const rejected = await ask({ type: 'rerun', params: REJECT }, 'error')
+  assert.match(rejected.message, /rejected/)
+  const again = await ask({ type: 'rerun', params: [] }, 'portrayed')
+  assert.deepEqual([...again.instructions], [...first.instructions])
   assert.equal(closed(), before)
 
-  const failed = await ask({ type: 'rerun', params: BREAK }, 'error')
+  // A rerun that broke the state: the next load finds it, and drops the engine.
+  await ask({ type: 'rerun', params: BREAK }, 'error')
+  assert.equal(closed(), before)
+  const failed = await ask(loadCell(), 'error')
   assert.match(failed.message, /upvalue '_ENV'/)
   assert.equal(closed(), before + 1)
-  const lost = await ask({ type: 'rerun', params: [] }, 'error')
-  assert.match(lost.message, /load the cell again/)
+  await ask(loadCell(), 'loaded')
 })
