@@ -46,6 +46,8 @@ export type WorkerResponse =
 
 let setup: Extract<WorkerRequest, { type: 'init' }> | undefined
 let portrayer: Promise<Portrayer> | undefined
+// Whether the engine holds a dataset to portray again; a new one has none.
+let loaded = false
 
 // The engine starts on the first portrayal after init or a release, so a
 // page that only parses cells (their portrayal kept) never pays for it.
@@ -59,11 +61,34 @@ function engine(): Promise<Portrayer> {
   return portrayer
 }
 
+// A portrayal that fails can leave the engine's Lua state unusable: one that
+// lost its globals fails every later call (`attempt to index a nil value
+// (upvalue '_ENV')`), and the engine is kept for the worker's life. So a
+// failed portrayal drops it, and the next one starts a new engine; a dataset
+// loaded before has to be loaded again, as after a release. Errors of single
+// features reach `errors` without failing the portrayal.
+async function portraying<T>(run: (p: Portrayer) => Promise<T>): Promise<T> {
+  const p = await engine()
+  try {
+    return await run(p)
+  } catch (err) {
+    portrayer = undefined
+    loaded = false
+    try {
+      p.close()
+    } catch {
+      // A broken state may not close; the worker drops it all the same.
+    }
+    throw err
+  }
+}
+
 async function handle(req: WorkerRequest): Promise<WorkerResponse> {
   switch (req.type) {
     case 'init':
       if (portrayer) (await portrayer.catch(() => undefined))?.close()
       portrayer = undefined
+      loaded = false
       setup = req
       return { type: 'ready' }
     case 'parse': {
@@ -74,16 +99,18 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
     case 'release':
       if (portrayer) (await portrayer).close()
       portrayer = undefined
+      loaded = false
       return { type: 'released' }
     case 'load': {
-      const p = await engine()
+      await engine()
       let t = performance.now()
       const ds = readS101(req.bytes, req.updates)
       const parse = performance.now() - t
       t = performance.now()
       const lua = datasetToLua(ds)
       const toLua = performance.now() - t
-      const r = await p.portray(lua, req.fcLua, req.params)
+      const r = await portraying((p) => p.portray(lua, req.fcLua, req.params))
+      loaded = true
       return {
         type: 'loaded',
         ds,
@@ -93,14 +120,15 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       }
     }
     case 'loadGml': {
-      const p = await engine()
+      await engine()
       let t = performance.now()
       const ds = readGml(req.text)
       const parse = performance.now() - t
       t = performance.now()
       const lua = gmlDatasetToLua(ds)
       const toLua = performance.now() - t
-      const r = await p.portray(lua, req.fcLua, req.params)
+      const r = await portraying((p) => p.portray(lua, req.fcLua, req.params))
+      loaded = true
       return {
         type: 'loadedGml',
         ds,
@@ -110,7 +138,10 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       }
     }
     case 'rerun': {
-      const r = await (await engine()).rerun(req.params)
+      // After an init, a release or a failed portrayal there is no dataset:
+      // the page loads the cell again, and no engine starts for nothing.
+      if (!loaded) throw new Error('no dataset loaded: load the cell again')
+      const r = await portraying((p) => p.rerun(req.params))
       return {
         type: 'portrayed',
         instructions: r.instructions,

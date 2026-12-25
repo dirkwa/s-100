@@ -1,8 +1,9 @@
 // The portrayal worker's messages, run in this thread through a stand-in for its global scope.
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { WorkerRequest, WorkerResponse } from '../src/worker.ts'
+import { Portrayer } from '../src/portray.ts'
 
 const answers: WorkerResponse[] = []
 const scope: {
@@ -90,4 +91,55 @@ test('reads and portrays a GML dataset', async () => {
   const loaded = await ask({ type: 'loadGml', text, fcLua: '', params: [] }, 'loadedGml')
   assert.deepEqual(loaded.ds.features[0].attributes.restriction, ['7'])
   assert.deepEqual([...loaded.instructions], [['a', 'Drawn']])
+})
+
+// A host whose context parameter `Break` removes the state's globals from
+// its registry, as a broken state has them: every chunk loaded after that
+// finds `_ENV` nil, so the portrayal fails and so would every later call.
+const breaking = `${hostLua}
+  function PortrayalCreateContextParameter(name) return name end
+  function PortrayalInitializeContextParameters(names)
+    for _, name in ipairs(names) do
+      if name == 'Break' then debug.getregistry()[2] = nil end
+    end
+  end`
+const BREAK = [{ name: 'Break', type: 'Boolean', value: 'true' }]
+const loadCell = (
+  params: Extract<WorkerRequest, { type: 'load' }>['params'] = []
+): WorkerRequest => ({ type: 'load', bytes: cell(), updates: [], fcLua: '', params })
+
+// Counts the engines the worker closes; each still closes.
+const closing = mock.method(Portrayer.prototype, 'close')
+const closed = () => closing.mock.callCount()
+
+test('starts a new engine after a portrayal broke the Lua state', async () => {
+  await ask({ type: 'init', rules, hostLua: breaking, wasmUri: '' }, 'ready')
+  const before = closed()
+  const failed = await ask(loadCell(BREAK), 'error')
+  assert.match(failed.message, /upvalue '_ENV'/)
+  assert.equal(closed(), before + 1)
+  const lost = await ask({ type: 'rerun', params: [] }, 'error')
+  assert.match(lost.message, /load the cell again/)
+
+  const again = await ask(loadCell(), 'loaded')
+  assert.deepEqual(new Set(again.instructions.values()), new Set(['Drawn']))
+  const rerun = await ask({ type: 'rerun', params: [] }, 'portrayed')
+  assert.deepEqual([...rerun.instructions], [...again.instructions])
+})
+
+test('keeps the engine after a dataset that does not parse, and drops it after a failed rerun', async () => {
+  await ask({ type: 'init', rules, hostLua: breaking, wasmUri: '' }, 'ready')
+  const first = await ask(loadCell(), 'loaded')
+  const before = closed()
+  const unread = await ask({ type: 'loadGml', text: '', fcLua: '', params: [] }, 'error')
+  assert.match(unread.message, /no dataset element/)
+  const kept = await ask({ type: 'rerun', params: [] }, 'portrayed')
+  assert.deepEqual([...kept.instructions], [...first.instructions])
+  assert.equal(closed(), before)
+
+  const failed = await ask({ type: 'rerun', params: BREAK }, 'error')
+  assert.match(failed.message, /upvalue '_ENV'/)
+  assert.equal(closed(), before + 1)
+  const lost = await ask({ type: 'rerun', params: [] }, 'error')
+  assert.match(lost.message, /load the cell again/)
 })

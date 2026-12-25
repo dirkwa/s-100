@@ -69,6 +69,11 @@ export class PortrayalClient {
     return this.send('loadedGml', { type: 'loadGml', text, fcLua, params })
   }
 
+  /**
+   * Portrays the loaded dataset again, e.g. after a context parameter
+   * changed. Fails when there is none: after a new `init`, a release, or a
+   * failed portrayal, which starts a new engine.
+   */
   rerun(params: ContextParameter[]) {
     return this.send('portrayed', { type: 'rerun', params })
   }
