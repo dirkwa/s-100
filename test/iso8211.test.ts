@@ -65,6 +65,54 @@ test('fails on field formats that read nothing or never end', () => {
   )
   assert.throws(
     () => read(withFormat('(b11,b14,7A,A(8),3A,(b11))', '(A(8                      ')),
-    /Unsupported format/
+    /malformed format/
   )
+  // A width of a fraction would advance each row by next to nothing.
+  assert.throws(
+    () => read(withFormat(`${attributes}(3b12,b11,A)`, `${attributes}${'(5A(1e-9))'.padEnd(12)}`)),
+    /malformed format/
+  )
+  assert.throws(
+    () => read(withFormat(`${attributes}(3b12,b11,A)`, `${attributes}(999999999A)`)),
+    /too many subfields/
+  )
+})
+
+// The cell with `to` written over its bytes from `at` on.
+function patched(at: number, to: string): Uint8Array {
+  const b = cell.slice()
+  b.set(new TextEncoder().encode(to), at)
+  return b
+}
+
+test('fails on a record whose leader or directory cannot be right', () => {
+  const ddr = new TextDecoder().decode(cell.subarray(0, 24))
+  const base = Number(ddr.slice(12, 17))
+  const sizeLen = Number(ddr[20])
+  const sizeTag = Number(ddr[23])
+  const sizePos = Number(ddr[21])
+  assert.throws(() => read(patched(12, '00010')), /no record leader at byte 0/)
+  assert.throws(() => read(patched(20, '0')), /no record leader at byte 0/)
+  assert.throws(() => read(patched(base - 1, 'X')), /directory of the record at byte 0 has no end/)
+  // The first directory entry's field position: past the end of the record.
+  const pos = 24 + sizeTag + sizeLen
+  assert.throws(
+    () => read(patched(pos, '9'.repeat(sizePos))),
+    /field \S+ of the record at byte 0 lies outside it/
+  )
+  assert.throws(() => read(patched(pos, 'x'.repeat(sizePos))), /has no length or position/)
+})
+
+test('reads past padding after the last record, and fails on anything else there', () => {
+  const records = read(cell).length
+  const after = (tail: string) => {
+    const b = new Uint8Array(cell.length + tail.length)
+    b.set(cell)
+    b.set(new TextEncoder().encode(tail), cell.length)
+    return b
+  }
+  for (const tail of ['\n', '\r\n', '\0'.repeat(30), ' ^^^'])
+    assert.equal(read(after(tail)).length, records, JSON.stringify(tail))
+  assert.throws(() => read(after('xyz')), /cut off/)
+  assert.throws(() => read(after('x'.repeat(30))), /no record leader/)
 })
