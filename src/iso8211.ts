@@ -219,7 +219,9 @@ export class Iso8211Reader {
     while (off < b.length) {
       if (b.subarray(off).every(isPadding)) break
       const l = readLeader(b, off)
-      // A record length of 0 ends the records, as it did before.
+      // A record length of 0 is a case of its own in ISO 8211 (Annex C
+      // 1.5.1), which this reader does not handle: it stops there, as it did
+      // before.
       if (l.recordLength === 0) break
       const fields: Field[] = []
       for (const e of readDirectory(b, off, l)) {
