@@ -66,11 +66,32 @@ export class Portrayer {
     for (const [name, src] of Object.entries(this.files.rules))
       await this.factory.mountFile(`/rules/${name}`, src)
     this.engine = await this.factory.createEngine({ injectObjects: false, enableProxy: false })
-    await this.engine.doString(
+    await this.run(
       `package.path = '/rules/?.lua' BASE_MODULES = {} for name in pairs(package.loaded) do BASE_MODULES[name] = true end`
     )
-    await this.engine.doString(this.files.host)
-    await this.engine.doString(RESET_LUA)
+    await this.run(this.files.host)
+    await this.run(RESET_LUA)
+  }
+
+  // wasmoon 1.16 leaves the values a chunk returns on the main thread's
+  // stack, and Lua does not grow that stack for them (ceifa/wasmoon#109,
+  // fixed upstream only in the 2.0 prereleases): some 20 portrayals in,
+  // they overran it and broke the state, so that every later chunk failed
+  // (`attempt to index a nil value (upvalue '_ENV')`, or `memory access out
+  // of bounds`). So each chunk leaves the stack as it found it. The `await`
+  // matters: setting the top while wasmoon still runs the chunk would pop
+  // its thread. Calls must not overlap, as the portrayal's globals (`OUT`,
+  // `ERRORS`, the loaded dataset) do not allow either; the worker sends one
+  // request at a time.
+  private async run(chunk: string): Promise<unknown> {
+    const lua = this.engine
+    if (!lua) throw new Error('init() first')
+    const top = lua.global.getTop()
+    try {
+      return await lua.doString(chunk)
+    } finally {
+      lua.global.setTop(top)
+    }
   }
 
   /**
@@ -88,17 +109,15 @@ export class Portrayer {
     catalogueLua: string,
     params: ContextParameter[]
   ): Promise<PortrayalResult> {
-    const lua = this.engine
-    if (!lua) throw new Error('init() first')
     const t0 = performance.now()
     // The last dataset goes before the next one loads, so the two never
     // share the engine's memory. The catalogue's modules cache features by
     // id (PortrayalAPI.lua's featureCache), and ids repeat between datasets:
     // each portrayal loads them afresh.
-    await lua.doString('PortrayalForget()')
-    await lua.doString(catalogueLua)
-    await lua.doString(datasetLua)
-    await lua.doString('PortrayalDataLoaded()')
+    await this.run('PortrayalForget()')
+    await this.run(catalogueLua)
+    await this.run(datasetLua)
+    await this.run('PortrayalDataLoaded()')
     const load = performance.now() - t0
     const r = await this.rerun(params)
     r.ms.load = load
@@ -107,8 +126,6 @@ export class Portrayer {
 
   /** Portrays the loaded dataset again, e.g. after a context parameter changed. */
   async rerun(params: ContextParameter[]): Promise<PortrayalResult> {
-    const lua = this.engine
-    if (!lua) throw new Error('init() first')
     const t0 = performance.now()
     const cps = params
       .map(
@@ -117,12 +134,12 @@ export class Portrayer {
       )
       .join(',')
     const t1 = performance.now()
-    await lua.doString(
+    await this.run(
       `OUT = {} ERRORS = {} PortrayalReset() require 'main' PortrayalInitializeContextParameters({${cps}}) PortrayalMain()`
     )
-    const out = (await lua.doString(`return table.concat(OUT, '\\n')`)) as string
-    const errors = (await lua.doString(`return table.concat(ERRORS, '\\n')`)) as string
-    await lua.doString(`OUT = nil ERRORS = nil PortrayalReset()`)
+    const out = (await this.run(`return table.concat(OUT, '\\n')`)) as string
+    const errors = (await this.run(`return table.concat(ERRORS, '\\n')`)) as string
+    await this.run(`OUT = nil ERRORS = nil PortrayalReset()`)
     const t2 = performance.now()
     const instructions = new Map<string, string>()
     for (const line of out.split('\n')) {
