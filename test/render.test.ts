@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildFeatures, PX_PER_MM, Stylist, type Catalogue } from '../src/render.ts'
+import { buildFeatures, PX_PER_MM, scaleAt, Stylist, type Catalogue } from '../src/render.ts'
 import type { S101Dataset } from '../src/s101.ts'
 import { parseInstructions } from '../src/instructions.ts'
 import type Style from 'ol/style/Style.js'
@@ -227,4 +227,10 @@ test('a simple line style has no symbols', () => {
   const stylist = new Stylist(catalogue, 'Day')
   const [line] = parseInstructions('LineInstruction:_simple_')
   assert.equal(stylist.style(line).length, 1)
+})
+
+test('scaleAt counts a pixel as the CSS pixel symbols are sized by', () => {
+  const metresPerPixel = 25.4 / 96 / 1000
+  assert.equal(Math.round(scaleAt(metresPerPixel * 10_000, 0)), 10_000)
+  assert.equal(Math.round(scaleAt(metresPerPixel * 20_000, 60)), 10_000)
 })

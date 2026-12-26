@@ -17,6 +17,7 @@ import type { GmlFeature } from './gml.ts'
 import { gmlSpatialGeometries } from './lua-data.ts'
 
 export const PX_PER_MM = 96 / 25.4
+const MM_PER_METRE = 1000
 /** Screen-sized augmented paths of the S-101 catalogue reach at most 26 mm from their light; a layer drawing them needs this render buffer. */
 export const AUGMENTED_RENDER_BUFFER = Math.ceil(30 * PX_PER_MM)
 const PT_TO_PX = 96 / 72
@@ -650,7 +651,11 @@ function screenAngle(bearing: number): number {
   return ((bearing - 90) * Math.PI) / 180
 }
 
-/** Scale denominator shown at a Web Mercator resolution and latitude, for ScaleMinimum. */
+/**
+ * Scale denominator shown at a Web Mercator resolution and latitude, for ScaleMinimum.
+ * A pixel counts as the CSS pixel the symbols are sized by (PX_PER_MM), so 1:N on the
+ * screen and a symbol's millimetres agree.
+ */
 export function scaleAt(resolution: number, latDeg: number): number {
-  return (resolution * Math.cos((latDeg * Math.PI) / 180)) / 0.00028
+  return resolution * Math.cos((latDeg * Math.PI) / 180) * PX_PER_MM * MM_PER_METRE
 }
