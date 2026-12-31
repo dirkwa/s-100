@@ -10,9 +10,9 @@ import MultiLineString from 'ol/geom/MultiLineString.js'
 import Polygon from 'ol/geom/Polygon.js'
 import { fromLonLat, toLonLat } from 'ol/proj.js'
 import { Fill, Icon, Stroke, Style, Text } from 'ol/style.js'
-import { featureGeom, parseSpatialId, spatialGeom, type Geom } from './geometry.ts'
+import { featureGeom, parseSpatialId, spatialGeom, unmaskedLines, type Geom } from './geometry.ts'
 import { parseInstructions, type AugmentedPath, type DrawItem } from './instructions.ts'
-import type { S101Dataset } from './s101.ts'
+import type { Feature as S101Feature, S101Dataset } from './s101.ts'
 import type { GmlFeature } from './gml.ts'
 import { gmlSpatialGeometries } from './lua-data.ts'
 
@@ -106,7 +106,20 @@ const augmentedAnchor = (f: FeatureLike): Geometry | undefined => {
   return g instanceof Circle ? new Point(g.getCenter()) : (g as Geometry | undefined)
 }
 
-function geometriesFor(ds: S101Dataset, item: DrawItem, own: Geometry | undefined): Geometry[] {
+function geometriesFor(
+  ds: S101Dataset,
+  f: S101Feature,
+  item: DrawItem,
+  own: Geometry | undefined
+): Geometry[] {
+  if (f.masks.length && item.kind === 'line' && !item.augmented && !item.augmentedPoint) {
+    const refs = item.spatialRefs.map((id, i) => ({
+      ...parseSpatialId(id),
+      ornt: item.spatialForward?.[i] === false ? 2 : 1
+    }))
+    const lines = unmaskedLines(ds, f, refs.length ? refs : undefined)
+    return lines.length ? [toOl({ type: 'LineString', lines })] : []
+  }
   return itemGeometries(item, own, (id) =>
     spatialGeom(ds, { ...parseSpatialId(id), ornt: 1 })
   ).flatMap((g) => shaped(item, g) ?? [])
@@ -161,7 +174,8 @@ export interface ChartFeatures {
  * One OL feature per drawing item; the item rides along as property `item`.
  * The symbols a feature draws alike at points of its own (a sounding's
  * digits, one per sounding) are one feature on a MultiPoint: a cell's
- * soundings are otherwise hundreds of thousands of features.
+ * soundings are otherwise hundreds of thousands of features. Lines leave out
+ * the curves their feature masks; fills, symbols and text do not.
  */
 export function buildFeatures(ds: S101Dataset, instructions: Map<string, string>): ChartFeatures {
   const features: Feature[] = []
@@ -182,7 +196,7 @@ export function buildFeatures(ds: S101Dataset, instructions: Map<string, string>
         else alike.set(key, { item, points: [fromLonLat(augmentedPoint)] })
         continue
       }
-      for (const geom of geometriesFor(ds, item, own))
+      for (const geom of geometriesFor(ds, f, item, own))
         features.push(chartFeature(geom, item, f.code))
     }
     for (const { item, points } of alike.values()) {

@@ -7,7 +7,9 @@ import type { S101Dataset } from '../src/s101.ts'
 import { parseInstructions } from '../src/instructions.ts'
 
 const ds = {
-  features: new Map([[1, { id: 1, code: 'DepthArea', attrs: [], spas: [], inas: [], fasc: [] }]]),
+  features: new Map([
+    [1, { id: 1, code: 'DepthArea', attrs: [], spas: [], inas: [], fasc: [], masks: [] }]
+  ]),
   curves: new Map([[7, { coords: [166, -22, 166.1, -22, 166.1, -22.1], inas: [] }]])
 } as unknown as S101Dataset
 

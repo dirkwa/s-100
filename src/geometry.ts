@@ -1,5 +1,5 @@
 // Feature geometry in lon/lat from the dataset's spatial records.
-import { RCNM, type S101Dataset, type SpatialRef } from './s101.ts'
+import { RCNM, type Feature, type S101Dataset, type SpatialRef } from './s101.ts'
 
 export type Coord = [number, number]
 
@@ -33,6 +33,75 @@ export function lineCoords(
     }
   } else coords = []
   return ref.ornt === 2 ? coords.slice().reverse() : coords
+}
+
+/**
+ * The lines and boundaries of a feature without its masked curves, or of the
+ * curves `refs` a rule names instead. What is left of a ring or composite
+ * curve stays joined up to the next masked curve, a closed one also across
+ * its start.
+ */
+export function unmaskedLines(
+  ds: S101Dataset,
+  { spas, masks }: Pick<Feature, 'spas' | 'masks'>,
+  refs: SpatialRef[] = spas
+): Coord[][] {
+  const key = (r: { rrnm: number; rrid: number }) => `${r.rrnm}|${r.rrid}`
+  // Converted S-57 data can hold 255, there "masking is not relevant".
+  const masked = new Set(masks.filter((m) => m.mind === 1 || m.mind === 2).map(key))
+  // Rules name the single curves of a composite curve, which does not tell
+  // that the composite is masked: look up how the feature reaches them.
+  const shown = new Set<string>()
+  const hidden = new Set<string>()
+  const reach = (ref: SpatialRef, under: boolean) => {
+    const off = under || masked.has(key(ref))
+    if (off) hidden.add(key(ref))
+    else shown.add(key(ref))
+    const whole =
+      ref.rrnm === RCNM.surface
+        ? ds.surfaces.get(ref.rrid)
+        : ref.rrnm === RCNM.composite
+          ? ds.composites.get(ref.rrid)
+          : undefined
+    for (const part of whole?.refs ?? []) reach(part, off)
+  }
+  for (const ref of spas) reach(ref, false)
+
+  const lines: Coord[][] = []
+  let line: Coord[] | undefined
+  const add = (ref: SpatialRef, reversed: boolean) => {
+    if (masked.has(key(ref))) {
+      line = undefined
+      return
+    }
+    const backward = reversed !== (ref.ornt === 2)
+    if (ref.rrnm === RCNM.composite) {
+      const parts = ds.composites.get(ref.rrid)?.refs ?? []
+      for (const part of backward ? parts.slice().reverse() : parts) add(part, backward)
+      return
+    }
+    const coords = lineCoords(ds, { ...ref, ornt: backward ? 2 : 1 })
+    if (!coords.length) return
+    if (line) line.push(...coords.slice(1))
+    else lines.push((line = coords))
+  }
+  const paths = refs.flatMap((r) =>
+    r.rrnm === RCNM.surface ? (ds.surfaces.get(r.rrid)?.refs ?? []) : [r]
+  )
+  for (const path of paths) {
+    if (hidden.has(key(path)) && !shown.has(key(path))) continue
+    const start = lines.length
+    line = undefined
+    add(path, false)
+    const first = lines[start]
+    const last = lines.at(-1)
+    if (lines.length - start < 2 || !last) continue
+    const end = last[last.length - 1]
+    if (first[0][0] !== end[0] || first[0][1] !== end[1]) continue
+    lines.pop()
+    lines[start] = [...last, ...first.slice(1)]
+  }
+  return lines
 }
 
 const KIND_RCNM: Record<string, number> = {
